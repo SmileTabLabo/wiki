@@ -1,0 +1,63 @@
+id: project-port
+name: 移植
+collection: project
+groups:
+- name: 共通項目
+  fields:
+  - key: name
+    label: 名称
+    type: text
+    required: true
+  - key: aliases
+    label: 別名
+    type: list
+    required: false
+  - key: categories
+    label: カテゴリ
+    type: list
+    required: false
+  - key: updated
+    label: 更新日
+    type: date
+    required: false
+- name: 基本項目
+  fields:
+  - key: target_device
+    label: 対象機器
+    type: reference
+    required: true
+  - key: type
+    label: 種別
+    type: text
+    required: false
+  - key: status
+    label: 状態
+    type: text
+    required: false
+  - key: version
+    label: 版
+    type: text
+    required: false
+  - key: distribution_url
+    label: 配布リンク
+    type: url
+    required: false
+  - key: source_url
+    label: ソースリンク
+    type: url
+    required: false
+  - key: author
+    label: 作成者
+    type: text
+    required: false
+- name: 動作状況
+  fields:
+  - key: status_map
+    label: '動作状況（機能名: ok/partial/ng/空欄=未確認。実在する機能だけ）'
+    type: status_map
+    required: false
+body_headings:
+- 概要
+- 導入
+- 既知の問題
+- 関連ページ

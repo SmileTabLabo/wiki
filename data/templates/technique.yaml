@@ -1,0 +1,26 @@
+id: technique
+name: 手法
+collection: technique
+groups:
+- name: 共通項目
+  fields:
+  - key: name
+    label: 名称
+    type: text
+    required: true
+  - key: aliases
+    label: 別名
+    type: list
+    required: false
+  - key: categories
+    label: カテゴリ
+    type: list
+    required: false
+  - key: updated
+    label: 更新日
+    type: date
+    required: false
+body_headings:
+- 概要
+- 手順
+- 関連ページ

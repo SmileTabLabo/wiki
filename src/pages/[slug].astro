@@ -1,0 +1,108 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import {
+  loadPages, loadRedirects, pageName, asArray, updatedStr,
+  childCategories, categoryMembers, reverseLinks, type PageEntry,
+} from '../lib/content';
+import { renderMarkdown } from '../lib/render';
+import { infoboxHtml, statusTableHtml } from '../lib/infobox';
+
+export function getStaticPaths() {
+  const paths: any[] = loadPages().map((p) => ({
+    params: { slug: p.slug },
+    props: { page: p, redirectTo: null },
+  }));
+  const existing = new Set(loadPages().map((p) => p.slug));
+  for (const [from, to] of Object.entries(loadRedirects())) {
+    if (existing.has(from)) continue;
+    paths.push({ params: { slug: from }, props: { page: null, redirectTo: to } });
+  }
+  return paths;
+}
+
+interface Props { page: PageEntry | null; redirectTo: string | null }
+const { page, redirectTo } = Astro.props as Props;
+
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+let title = '';
+let html = '';
+let toc: { depth: number; text: string; id: string }[] = [];
+let categories: { slug: string; name: string }[] = [];
+let updated = '';
+
+if (page) {
+  title = String(page.data.name ?? page.slug);
+  const rendered = renderMarkdown(page.body);
+  html = rendered.html;
+  toc = [...rendered.toc];
+
+  const extras: string[] = [];
+
+  // project: 動作状況表を status_map から自動生成
+  const statusTable = statusTableHtml(page);
+  if (statusTable) {
+    extras.push(statusTable);
+    toc.push({ depth: 2, text: '動作状況', id: '動作状況' });
+  }
+
+  // カテゴリページ: 子カテゴリと所属ページ（子孫経由含む）を自動生成
+  if (page.collection === 'category') {
+    const children = childCategories(page.slug);
+    const members = categoryMembers(page.slug);
+    let sec = '<h2 id="子カテゴリ">子カテゴリ</h2>';
+    sec += children.length
+      ? `<ul>${children.map((c) => `<li><a href="/${c.slug}/">${esc(String(c.data.name ?? c.slug))}</a></li>`).join('')}</ul>`
+      : '<p>子カテゴリはありません。</p>';
+    sec += '<h2 id="所属ページ">所属ページ</h2>';
+    sec += members.length
+      ? `<ul>${members.map((m) => `<li><a href="/${m.slug}/">${esc(String(m.data.name ?? m.slug))}</a></li>`).join('')}</ul>`
+      : '<p>所属ページはありません。</p>';
+    extras.push(sec);
+    toc.push({ depth: 2, text: '子カテゴリ', id: '子カテゴリ' }, { depth: 2, text: '所属ページ', id: '所属ページ' });
+  }
+
+  // 逆引き一覧（このページを関連に持つページ、2段辿り含む）
+  if (['maker', 'series', 'component', 'device', 'software', 'technique'].includes(page.collection)) {
+    const { direct, indirect } = reverseLinks(page.slug);
+    if (direct.length || indirect.length) {
+      let sec = '<h2 id="逆引き">このページを関連に持つページ</h2><ul>';
+      sec += direct.map((p) => `<li><a href="/${p.slug}/">${esc(String(p.data.name ?? p.slug))}</a></li>`).join('');
+      sec += indirect
+        .map((i) => `<li><a href="/${i.page.slug}/">${esc(String(i.page.data.name ?? i.page.slug))}</a>（<a href="/${i.via.slug}/">${esc(String(i.via.data.name ?? i.via.slug))}</a> 経由）</li>`)
+        .join('');
+      sec += '</ul>';
+      extras.push(sec);
+      toc.push({ depth: 2, text: 'このページを関連に持つページ', id: '逆引き' });
+    }
+  }
+
+  html += extras.join('\n');
+
+  const catSlugs = page.collection === 'category' ? asArray(page.data.parents) : asArray(page.data.categories);
+  categories = catSlugs.map((s: any) => ({ slug: String(s), name: pageName(String(s)) ?? String(s) }));
+  updated = updatedStr(page);
+}
+---
+{redirectTo && (
+  <html lang="ja">
+    <head>
+      <meta charset="utf-8" />
+      <meta http-equiv="refresh" content={`0; url=/${redirectTo}/`} />
+      <link rel="canonical" href={`/${redirectTo}/`} />
+      <title>転送: {pageName(redirectTo) ?? redirectTo}</title>
+    </head>
+    <body>
+      <p><a href={`/${redirectTo}/`}>{pageName(redirectTo) ?? redirectTo}</a> へ転送します。</p>
+    </body>
+  </html>
+)}
+{!redirectTo && page && (
+  <BaseLayout title={title} slug={page.slug} toc={toc} categories={categories} updated={updated}>
+    <h1>{title}</h1>
+    <Fragment set:html={infoboxHtml(page)} />
+    <Fragment set:html={html} />
+  </BaseLayout>
+)}

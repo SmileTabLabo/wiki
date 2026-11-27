@@ -1,0 +1,16 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { loadPages } from '../../lib/content';
+const projects = loadPages().filter((p) => p.collection === 'project');
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+---
+<BaseLayout title="配布物一覧">
+  <h1>配布物一覧</h1>
+  <ul>
+    {projects.map((p) => (
+      <li><a href={`/${p.slug}/`}>{esc(String(p.data.name ?? p.slug))}</a>{p.data.status ? `（${esc(String(p.data.status))}）` : ''}</li>
+    ))}
+  </ul>
+</BaseLayout>

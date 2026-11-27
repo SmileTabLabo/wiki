@@ -1,0 +1,50 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { loadPages, updatedStr, asArray } from '../lib/content';
+
+const pages = loadPages();
+const categories = pages.filter((p) => p.collection === 'category' && !p.virtual);
+const recent = pages
+  .filter((p) => p.data.updated)
+  .sort((a, b) => updatedStr(b).localeCompare(updatedStr(a)))
+  .slice(0, 10);
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+---
+<BaseLayout title="トップページ">
+  <h1>SmileTabLabo Wiki へようこそ</h1>
+  <p>SmileTabLabo Wiki は、ハードウェア・ソフトウェア全般の解析・改造・復旧・開発に関する知識を集める Wiki です。機器・部品・ソフトウェア・手法・解析記録・配布物を扱います。</p>
+
+  <h2>カテゴリ</h2>
+  <ul>
+    {categories.map((c) => (
+      <li><a href={`/${c.slug}/`}>{esc(String(c.data.name ?? c.slug))}</a></li>
+    ))}
+  </ul>
+
+  <h2>最近のページ</h2>
+  <ul>
+    {recent.map((p) => (
+      <li>
+        <a href={`/${p.slug}/`}>{esc(String(p.data.name ?? p.slug))}</a>
+        <span>（{updatedStr(p)}）</span>
+      </li>
+    ))}
+  </ul>
+
+  <div id="fulltext-search">
+    <h2>全文検索</h2>
+    <div id="search"></div>
+  </div>
+  <script is:inline>
+    window.addEventListener('DOMContentLoaded', function () {
+      var s = document.createElement('script');
+      s.src = '/pagefind/pagefind-ui.js';
+      s.onload = function () {
+        if (window.PagefindUI) new window.PagefindUI({ element: '#search', showSubResults: true });
+      };
+      document.body.appendChild(s);
+    });
+  </script>
+</BaseLayout>

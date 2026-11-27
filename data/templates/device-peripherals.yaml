@@ -1,0 +1,26 @@
+id: device-peripherals
+name: 周辺機器
+collection: device
+groups:
+- name: 共通項目
+  fields:
+  - key: name
+    label: 名称
+    type: text
+    required: true
+  - key: aliases
+    label: 別名
+    type: list
+    required: false
+  - key: categories
+    label: カテゴリ
+    type: list
+    required: false
+  - key: updated
+    label: 更新日
+    type: date
+    required: false
+body_headings:
+- 概要
+- スペック
+- 関連ページ

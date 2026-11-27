@@ -1,0 +1,71 @@
+id: component-soc
+name: SoC
+collection: component
+groups:
+- name: 共通項目
+  fields:
+  - key: name
+    label: 名称
+    type: text
+    required: true
+  - key: aliases
+    label: 別名
+    type: list
+    required: false
+  - key: categories
+    label: カテゴリ
+    type: list
+    required: false
+  - key: updated
+    label: 更新日
+    type: date
+    required: false
+- name: 基本情報
+  fields:
+  - key: model
+    label: 型番
+    type: text
+    required: true
+  - key: marking
+    label: マーキング
+    type: text
+    required: false
+  - key: manufacturer
+    label: メーカー
+    type: reference
+    required: true
+  - key: type
+    label: 種別
+    type: text
+    required: false
+  - key: package
+    label: パッケージ
+    type: text
+    required: false
+- name: SoC 項目
+  fields:
+  - key: cpu
+    label: 内蔵 CPU
+    type: reference
+    required: false
+  - key: gpu
+    label: 内蔵 GPU
+    type: reference
+    required: false
+  - key: process
+    label: プロセス
+    type: text
+    required: false
+  - key: architecture
+    label: アーキテクチャ
+    type: text
+    required: false
+  - key: specs
+    label: 自由スペック項目
+    type: keyvalue
+    required: false
+body_headings:
+- 概要
+- 仕様
+- 搭載機器
+- 関連ページ

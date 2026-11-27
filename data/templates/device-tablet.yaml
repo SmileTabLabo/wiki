@@ -1,0 +1,114 @@
+id: device-tablet
+name: タブレット・スマートフォン
+collection: device
+groups:
+- name: 共通項目
+  fields:
+  - key: name
+    label: 名称
+    type: text
+    required: true
+  - key: aliases
+    label: 別名
+    type: list
+    required: false
+  - key: categories
+    label: カテゴリ
+    type: list
+    required: false
+  - key: updated
+    label: 更新日
+    type: date
+    required: false
+- name: 基本情報
+  fields:
+  - key: model
+    label: 型番
+    type: text
+    required: true
+  - key: device_type
+    label: 機器種別
+    type: text
+    required: false
+  - key: maker
+    label: 製造元
+    type: reference
+    required: true
+  - key: series
+    label: シリーズ
+    type: reference
+    required: false
+- name: スペック
+  fields:
+  - key: soc
+    label: SoC
+    type: reference
+    required: false
+  - key: cpu
+    label: CPU
+    type: text
+    required: false
+  - key: gpu
+    label: GPU
+    type: text
+    required: false
+  - key: ram
+    label: RAM
+    type: text
+    required: false
+  - key: storage
+    label: ストレージ
+    type: text
+    required: false
+  - key: display
+    label: ディスプレイ
+    type: text
+    required: false
+  - key: os
+    label: OS
+    type: text
+    required: false
+  - key: wifi
+    label: 無線LAN
+    type: text
+    required: false
+  - key: bluetooth
+    label: Bluetooth
+    type: text
+    required: false
+  - key: ports
+    label: 端子
+    type: text
+    required: false
+  - key: sensors
+    label: センサー
+    type: text
+    required: false
+  - key: camera
+    label: カメラ
+    type: text
+    required: false
+  - key: speaker
+    label: スピーカー
+    type: text
+    required: false
+  - key: battery
+    label: バッテリー
+    type: text
+    required: false
+  - key: specs
+    label: 自由スペック項目
+    type: keyvalue
+    required: false
+body_headings:
+- 概要
+- スペック
+- 画像
+- 分解
+- 内部
+- ファームウェア
+- 解析
+- root化
+- カスタムROM
+- 復旧
+- 関連ページ

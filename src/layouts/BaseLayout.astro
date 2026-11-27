@@ -1,0 +1,170 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  slug?: string;
+  toc?: { depth: number; text: string; id: string }[];
+  categories?: { slug: string; name: string }[];
+  updated?: string;
+}
+const { title, slug, toc = [], categories = [], updated = '' } = Astro.props;
+const isArticle = !!slug;
+---
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} - SmileTabLabo Wiki</title>
+    <link href="/pagefind/pagefind-ui.css" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="site-logo" href="/"><span class="site-logo-mark">S</span><span>SmileTabLabo Wiki</span></a>
+      <div class="site-search">
+        <input id="site-search-input" type="search" placeholder="SmileTabLabo Wiki 内を検索" autocomplete="off" aria-label="検索" />
+        <ul class="search-suggestions" id="search-suggestions"></ul>
+      </div>
+      <nav class="header-links">
+        {isArticle && <a href={`/admin/edit/${slug}`}>編集</a>}
+      </nav>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar-left">
+        <nav>
+          <h3>メインメニュー</h3>
+          <ul>
+            <li><a href="/">トップページ</a></li>
+            <li><a href="/category/">カテゴリ一覧</a></li>
+            <li><a href="/project/">配布物一覧</a></li>
+          </ul>
+        </nav>
+        {toc.length > 0 && (
+          <nav class="toc" aria-label="目次">
+            <h3>目次</h3>
+            <ul class="toc-list">
+              {toc.map((t) => (
+                <li class={t.depth === 3 ? 'toc-h3' : ''}><a href={`#${t.id}`}>{t.text}</a></li>
+              ))}
+            </ul>
+          </nav>
+        )}
+      </aside>
+
+      <main class="main-column">
+        {isArticle && (
+          <nav class="page-tabs">
+            <a href={`/${slug}/`} class="active">ページ</a>
+            <a href={`/admin/edit/${slug}`}>編集</a>
+            <a href={`/admin/history/${slug}`}>履歴</a>
+          </nav>
+        )}
+        <article class="article">
+          <slot />
+        </article>
+        {categories.length > 0 && (
+          <div class="category-bar">
+            <span class="cat-label">カテゴリ:</span>
+            {categories.map((c, idx) => (
+              <span>{idx > 0 ? ' | ' : ''}<a href={`/${c.slug}/`}>{c.name}</a></span>
+            ))}
+          </div>
+        )}
+      </main>
+
+      <aside class="sidebar-right">
+        {isArticle && (
+          <nav>
+            <h3>ツール</h3>
+            <ul>
+              <li><a href={`/${slug}/`}>固定リンク</a></li>
+              <li><a href={`/admin/history/${slug}`}>ページ情報</a></li>
+              <li><a href={`/${slug}/`}>このページを引用</a></li>
+            </ul>
+          </nav>
+        )}
+      </aside>
+    </div>
+
+    <footer class="site-footer">
+      {updated && <div>最終更新: {updated}</div>}
+      <div>SmileTabLabo Wiki</div>
+    </footer>
+
+    <script is:inline>
+      // ===== 構造化検索（即時候補） =====
+      (function () {
+        var input = document.getElementById('site-search-input');
+        var list = document.getElementById('search-suggestions');
+        if (!input || !list) return;
+        var index = null;
+        function ensureIndex() {
+          if (index) return Promise.resolve(index);
+          return fetch('/search-index.json').then(function (r) { return r.json(); }).then(function (j) { index = j; return j; }).catch(function () { return []; });
+        }
+        input.addEventListener('input', function () {
+          var q = input.value.trim().toLowerCase();
+          if (!q) { list.classList.remove('open'); list.innerHTML = ''; return; }
+          ensureIndex().then(function (idx) {
+            var hits = idx.filter(function (e) {
+              return [e.name, e.slug, e.model, e.marking].concat(e.aliases || []).some(function (v) {
+                return v && String(v).toLowerCase().indexOf(q) !== -1;
+              });
+            }).slice(0, 8);
+            list.innerHTML = hits.map(function (e) {
+              var meta = [e.collection, e.model].filter(Boolean).join(' / ');
+              return '<li><a href="/' + e.slug + '/">' + e.name + (meta ? ' <span class="sug-meta">' + meta + '</span>' : '') + '</a></li>';
+            }).join('');
+            list.classList.toggle('open', hits.length > 0);
+          });
+        });
+        document.addEventListener('click', function (e) {
+          if (!list.contains(e.target) && e.target !== input) list.classList.remove('open');
+        });
+      })();
+
+      // ===== モバイル節開閉 (Minerva 風, <720px) =====
+      (function () {
+        if (!window.matchMedia('(max-width: 719px)').matches) return;
+        var article = document.querySelector('.article');
+        if (!article) return;
+        var storageKey = 'stl-open-sections:' + location.pathname;
+        var openSet = new Set();
+        try { openSet = new Set(JSON.parse(localStorage.getItem(storageKey) || '[]')); } catch (e) {}
+        var anchorId = location.hash ? decodeURIComponent(location.hash.slice(1)) : '';
+        var children = Array.prototype.slice.call(article.children);
+        var currentBody = null;
+        var currentId = null;
+        function flush() {
+          if (!currentBody) return;
+          var open = openSet.has(currentId) || currentId === anchorId;
+          currentBody.classList.toggle('hidden', !open);
+          currentBody.previousElementSibling.classList.toggle('open', open);
+        }
+        children.forEach(function (el) {
+          if (el.tagName === 'H2') {
+            flush();
+            el.classList.add('mw-section-heading');
+            currentId = el.id;
+            currentBody = document.createElement('div');
+            currentBody.className = 'mw-section-body';
+            el.after(currentBody);
+            (function (heading, body, id) {
+              heading.addEventListener('click', function () {
+                var nowHidden = body.classList.toggle('hidden');
+                heading.classList.toggle('open', !nowHidden);
+                if (nowHidden) openSet.delete(id); else openSet.add(id);
+                try { localStorage.setItem(storageKey, JSON.stringify(Array.from(openSet))); } catch (e) {}
+              });
+            })(el, currentBody, currentId);
+          } else if (currentBody) {
+            currentBody.appendChild(el);
+          }
+        });
+        flush();
+      })();
+    </script>
+  </body>
+</html>
