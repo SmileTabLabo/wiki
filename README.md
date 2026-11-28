@@ -1,15 +1,21 @@
 # SmileTabLabo Wiki（公開側フロントエンド）
 
 Astro による静的サイト。仕様の正本は上位の `EDITOR_SPEC.md`（特に6章コンテンツモデル・12章デザイン）。
+アーキテクチャの詳細は [docs/architecture.md](docs/architecture.md)、索引の形式は
+[docs/read-model.md](docs/read-model.md)、メディアの扱いは [docs/media.md](docs/media.md)、
+配信方法は [docs/deploy.md](docs/deploy.md)、規模計測は [docs/measurements.md](docs/measurements.md)。
 
 ## 起動方法
 
 ```sh
 npm install
 npm run dev     # 開発サーバー
-npm run build   # astro build + node scripts/build-search.mjs（分かち書き全文検索索引を生成）
-npm run preview # ビルド結果のプレビュー
-node scripts/verify-search.mjs  # 全文検索索引の検証（ビルド後）
+npm run build   # 差分ビルド（scripts/build.mjs）。初回やコード変更時は全ビルドになる
+npm test        # 単体テスト（vitest）
+npm run test:e2e # ブラウザテスト（playwright）
+node scripts/build.mjs --check  # 検証だけの全ビルド（成果物・キャッシュを残さない）
+node scripts/check-inline.mjs   # インライン script/style の検査
+node scripts/check-links.mjs    # 内部リンクの実在検査
 ```
 
 ## 構成
@@ -17,47 +23,50 @@ node scripts/verify-search.mjs  # 全文検索索引の検証（ビルド後）
 ```
 content/<collection>/<slug>.md   コンテンツ正本（device, component, maker, series,
                                  category, software, technique, analysis, project,
-                                 glossary, page）。Astro content collections は使わず、
-                                 src/lib/content.ts が gray-matter で自前パースする
-public/images/                   画像置き場（サンプル: z581kl/board.svg）
+                                 glossary, page）
 data/redirects.yaml              改名・別名の転送表（旧 slug: 新 slug）
-data/ban.yaml                    ban リスト（編集側用データ。公開側では未使用）
-data/protected.yaml              保護ページ一覧（編集側用データ。公開側では未使用）
-data/templates/*.yaml            テンプレート定義 {id, name, collection, groups, body_headings}
-src/lib/content.ts               読み込み、カテゴリ辿り、逆引き、転送表
-src/lib/render.ts                Markdown 変換（marked）＋専用記法・脚注・[[slug]]・<llm>＋サニタイズ
-src/lib/sanitize.ts              制限付き HTML サニタイザ（sanitize-html、仕様6章）
-src/lib/gitlog.ts                ビルド時の git 履歴読み取り（最近の更新・最終更新。失敗時は updated へフォールバック）
+data/files.yaml                  20MB 超ファイル等の台帳（R2 / raw 直リンク）
+data/ban.yaml / data/protected.yaml  編集側用データ（公開側では検証のみ）
+data/templates/*.yaml            テンプレート定義（編集側と共有）
+data/raw/<slug>/                 取り込み原文（編集側が保存、公開側は表示しない）
+src/lib/load.js                  front matter の安全な読み込み（yaml core スキーマ）
+src/lib/graph.ts                 ページ関係の索引（関連・カテゴリ・転送）
+src/lib/render.ts                Markdown 変換（marked 拡張で専用記法・脚注・[[slug]]・<llm>）
+src/lib/sanitize.ts              制限付き HTML サニタイザ（規則の正本は src/lib/validate/）
 src/lib/infobox.ts               frontmatter → Infobox / project の動作状況表
-src/layouts/BaseLayout.astro     ヘッダー・左カラム（メニュー＋目次）・タブ・右ツール列
-src/pages/[slug].astro           全ページ＋転送ページ生成
-src/pages/index.astro            トップ（カテゴリ入口・最近のページ）
-src/pages/recent.astro           最近の更新一覧（git 履歴ベース、50件）
-src/pages/search.astro           全文検索ページ（PagefindUI、?q= で初期検索）
-scripts/build-search.mjs         Pagefind 日本語分かち書き索引化（Node API）
-scripts/verify-search.mjs        全文検索の検証スクリプト
-src/pages/search-index.json.ts   構造化検索索引 → dist/search-index.json
-src/styles/global.css            MediaWiki 風デザイン（仕様12章の数値基準）
+src/lib/gitlog.ts                git 履歴（最終更新・最近の更新。増分キャッシュ付き）
+src/lib/media.ts                 /m/<sha256>.<ext> → 配信 URL の解決
+scripts/build.mjs                ビルド基盤（指紋による差分ビルド）
+scripts/build-index.mjs          読みモデルと検索索引を out/search/ へ生成
+scripts/media-manifest.mjs       メディアリポジトリの台帳を .cache/media.json へ生成
+scripts/deploy/                  配信アダプタ（cloudflare-pages / github-pages / r2）
 ```
+
+メディアファイルはこのリポジトリには置かない。本文からは `/m/<sha256>.<ext>` で参照し、
+実体はメディアリポジトリ（`SmileTabLabo/wiki-media-<16進1桁>`）から jsDelivr 経由で配信する
+（[docs/media.md](docs/media.md)）。
 
 ## 実装済みの描画機能
 
-- frontmatter から Infobox を自動生成。関連項目（SoC・製造元等）は参照先ページへのリンクにし、名称は参照先 frontmatter から引く。
+- frontmatter から Infobox を自動生成。関連項目は、値が slug 形式のときだけ参照先ページへのリンクにする。
 - 専用記法: `:::warning` / `:::note` / `:::verify{状態}` / `:::collapse{タイトル}` / `:::sources`（行末 `<llm>` は「LLM」小ラベル化）。
 - 表セル内の `{{ok}}` `{{partial}}` `{{ng}}` `{{unknown}}` を動作状態バッジ化。
-- 脚注 `[^1]`、内部リンク `[[slug]]`（存在しない slug は赤リンク）。
-- H2 直下の `<llm>` がある節へ ambox 風告知を挿入し、タグは除去。
-- カテゴリページ: 子カテゴリ＋所属ページ（子孫カテゴリ経由含む）を自動生成。未作成カテゴリは一覧だけの自動ページを出す。
-- メーカー/シリーズ/部品等へ逆引き一覧（直接＋2段辿り）を本文末尾に自動生成。
+- 脚注 `[^1]`（参照順に採番）、内部リンク `[[slug]]`（転送解決あり、存在しない slug は赤リンク）。
+- H2 直下の `<llm>` がある節へ ambox 風告知を挿入し、タグは除去。それ以外の位置の `<llm>` も除去して警告する。
+- カテゴリページ: 子カテゴリ＋所属ページを自動生成（200件ごとにページ分け、子孫込みの一覧は `/<slug>/all/`）。
+- 逆引き一覧（直接＋2段辿り）を本文末尾に自動生成。
 - project: frontmatter の `status_map` から動作状況表を自動生成（行は実在する機能だけ。空欄=未確認、凡例付き）。
-- 転送: `data/redirects.yaml` から meta refresh の転送ページを生成。
-- 検索: 構造化索引 `dist/search-index.json`＋ヘッダー即時候補（Enter で /search/?q= へ遷移）。全文検索は /search/ の PagefindUI で全ページから使える。
-- 全文検索の索引は、ビルド時に本文を日本語分かち書き（Intl.Segmenter）してから Pagefind で索引化する方式（scripts/build-search.mjs）。複合語クエリ向けに原文形も併せて索引する。検証は scripts/verify-search.mjs。
-- 制限付き HTML のサニタイズ（仕様6章）: src/lib/sanitize.ts が marked 出力に適用される。許可タグ・class 許可リスト・https/内部リンクのみ許可、on*・style 属性除去、script/style/iframe/form は中身ごと除去。
-- 最近の更新: ビルド時に git 履歴から生成（トップページの「最近のページ」と /recent/ の一覧50件、各記事の「最終更新」も git 優先）。git が使えない環境では frontmatter の `updated` へフォールバックする。
-- サンプル画像: public/images/z581kl/board.svg（Z581KL 基板模式図）を z581kl ページの画像節から参照。
-- スマホ（<720px）: Infobox 全幅、H2 節の開閉（Minerva 風。localStorage に開節を記憶、アンカー指定節は開く、リード節は常時表示）。
+- 転送: `data/redirects.yaml` を検証し（連鎖解決・ループ・衝突はビルドエラー）、`_redirects`（上限1,800件）と
+  検索プロジェクト上のシャード＋404ページの JS フォールバックで処理する。
+- 検索: 構造化候補（ヘッダー）と全文検索（/search/）は別プロジェクトの索引を使う
+  （CJK bigram + tf-idf、[docs/read-model.md](docs/read-model.md)）。
+- サニタイズ: ページ全体を最後に1回だけ通す。システム用 class は目印がある要素だけに残り、
+  利用者の id には `u-` が付き、画像は `/m/` の論理パスだけが通る。
+- 最近の更新: git 履歴からコミット単位で生成（50件ごとにページ分け）。各記事の「最終更新」も git 優先。
+- スマホ（<720px）: Infobox 全幅、H2 節の開閉（Minerva 風。状態は保存せず、アンカー指定節は開く）。
 
-## 未実装事項
+## 編集システムについて
 
-- 編集システム（/admin、GitHub OAuth、保存フロー、検証、履歴・差し戻し UI）は対象外。/admin は編集側リポジトリで提供され、同ドメインの /admin に配置される。タブやヘッダーの「編集」「履歴」リンクはその /admin 配下へのリンクである。
+編集システム（/admin、GitHub OAuth、保存フロー）は別リポジトリ（編集バックエンド）で提供され、
+同ドメインの /admin に配置される。タブやヘッダーの「編集」リンクはその /admin 配下へのリンク、
+「履歴」リンクは GitHub 上のファイル履歴へのリンクである。

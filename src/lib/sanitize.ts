@@ -12,41 +12,17 @@ import { SYS_NONCE } from './sysmark';
  *  2. sanitize-html: タグ・属性・class の許可リスト。
  */
 
-/** 許可タグ: marked が生成するタグ + 仕様の許可 HTML */
-export const ALLOWED_TAGS: string[] = [
-  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a', 'ul', 'ol', 'li', 'blockquote',
-  'pre', 'code', 'em', 'strong', 'del', 'table', 'thead', 'tbody', 'tr', 'td', 'th',
-  'hr', 'br', 'img', 'sup',
-  'div', 'span', 'tfoot', 'caption', 'colgroup', 'col', 'details', 'summary',
-  'ruby', 'rt', 'rp', 'sub', 'kbd', 'mark', 'figure', 'figcaption',
-  'input',
-];
+/** 規則の正本は validate/index.js（W-29）。ここでは再輸出する */
+import { RULES } from './validate/index.js';
 
-/** 中身ごと除去するタグ */
-export const DROP_WITH_CONTENT: string[] = ['script', 'style', 'iframe', 'form'];
-
-/** 本文で使える class（タグごと） */
-export const USER_CLASSES: Record<string, string[]> = {
-  div: ['directive', 'directive-warning', 'directive-note', 'directive-title'],
-  span: ['status-badge', 'status-ok', 'status-partial', 'status-ng', 'status-unknown'],
-  table: ['wikitable'],
-  td: ['align-left', 'align-center', 'align-right'],
-  th: ['align-left', 'align-center', 'align-right'],
-};
-
-/** システム用の class。目印（data-stl-sys）がある要素にだけ残す */
-export const SYSTEM_CLASSES: string[] = [
-  'llm-notice', 'llm-notice-icon', 'llm-label',
-  'verify-line', 'verify-badge',
-  'footnotes', 'footnote-ref', 'footnote-back',
-  'redlink', 'infobox', 'status-table', 'status-legend',
-  'status-cell-ok', 'status-cell-partial', 'status-cell-ng', 'status-cell-unknown',
-  'sources', 'sources-title', 'collapse-block', 'collapse-body',
-];
+export const ALLOWED_TAGS: string[] = RULES.allowedTags;
+export const DROP_WITH_CONTENT: string[] = RULES.dropWithContent;
+export const USER_CLASSES: Record<string, string[]> = RULES.userClasses;
+export const SYSTEM_CLASSES: string[] = RULES.systemClasses;
 const SYSTEM_SET = new Set(SYSTEM_CLASSES);
 
 /** 論理メディアパス /m/<sha256>.<ext> の形 */
-export const MEDIA_PATH_RE = /^\/m\/[0-9a-f]{64}\.[a-z0-9]{2,5}$/;
+export const MEDIA_PATH_RE = new RegExp(RULES.mediaPathPattern);
 
 function prePass(html: string): string {
   const doc = parseDocument(html);

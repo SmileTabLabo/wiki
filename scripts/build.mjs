@@ -34,6 +34,9 @@ const CACHE_DIR = path.resolve(ROOT, process.env.STL_CACHE_DIR ?? '.cache');
 const SEARCH_OUT = path.resolve(ROOT, process.env.STL_SEARCH_OUT ?? 'out/search');
 const CONTENT_DIR = process.env.CONTENT_DIR ? path.resolve(ROOT, process.env.CONTENT_DIR) : path.join(ROOT, 'content');
 const FP_FILE = path.join(CACHE_DIR, 'fingerprints.json');
+// 並行実行が衝突しないよう、作業ディレクトリはプロセスごとに分ける（verify だけは
+// ワークフローが参照するため固定名にする）
+const RUN_TMP = `.build/run-${process.pid}`;
 const FILE_LIMIT = Number(process.env.FILE_LIMIT ?? 20000);
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -331,10 +334,10 @@ async function main() {
   }
 
   if (check) {
-    const tmp = path.join(ROOT, '.build/check');
+    const tmp = path.join(ROOT, RUN_TMP, 'check');
     fs.rmSync(tmp, { recursive: true, force: true });
-    astroBuild('.build/check');
-    run(process.execPath, [path.join(ROOT, 'scripts/build-index.mjs'), '--dist', '.build/check', '--out', '.build/check-search']);
+    astroBuild(`${RUN_TMP}/check`);
+    run(process.execPath, [path.join(ROOT, 'scripts/build-index.mjs'), '--dist', `${RUN_TMP}/check`, '--out', `${RUN_TMP}/check-search`]);
     let cached = null;
     try {
       cached = JSON.parse(fs.readFileSync(FP_FILE, 'utf-8'));
@@ -347,7 +350,7 @@ async function main() {
     } else {
       console.log('[check] 検証ビルド成功（指紋キャッシュなし）');
     }
-    fs.rmSync(path.join(ROOT, '.build'), { recursive: true, force: true });
+    fs.rmSync(path.join(ROOT, RUN_TMP), { recursive: true, force: true });
     return;
   }
 
@@ -361,9 +364,9 @@ async function main() {
 
   if (fullNeeded) {
     console.log('[build] 全ビルド');
-    const tmp = path.join(ROOT, '.build/full');
+    const tmp = path.join(ROOT, RUN_TMP, 'full');
     fs.rmSync(tmp, { recursive: true, force: true });
-    astroBuild('.build/full');
+    astroBuild(`${RUN_TMP}/full`);
     fs.rmSync(DIST, { recursive: true, force: true });
     // DIST が別ファイルシステムでも動くよう rename でなく複写にする
     fs.cpSync(tmp, DIST, { recursive: true });
@@ -376,9 +379,9 @@ async function main() {
       const listFile = path.join(CACHE_DIR, 'render-list.json');
       fs.mkdirSync(CACHE_DIR, { recursive: true });
       fs.writeFileSync(listFile, JSON.stringify(changed));
-      const tmp = path.join(ROOT, '.build/partial');
+      const tmp = path.join(ROOT, RUN_TMP, 'partial');
       fs.rmSync(tmp, { recursive: true, force: true });
-      astroBuild('.build/partial', listFile);
+      astroBuild(`${RUN_TMP}/partial`, listFile);
       fs.cpSync(tmp, DIST, { recursive: true, force: true });
       fs.rmSync(tmp, { recursive: true, force: true });
     } else {

@@ -22,3 +22,22 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build -- --check
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: e2e 用ビルド
+        env:
+          SITE_ORIGIN: http://localhost:4321
+          SEARCH_ORIGIN: http://localhost:4322
+        run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
