@@ -6,11 +6,10 @@
   "main": "index.js",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && node scripts/build-search.mjs",
+    "build": "astro build",
     "preview": "astro preview",
     "test": "vitest run",
-    "test:e2e": "playwright test",
-    "verify-search": "node scripts/verify-search.mjs"
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": ">=24"
@@ -30,7 +29,6 @@
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "@types/sanitize-html": "^2.16.2",
-    "pagefind": "^1.6.0",
     "vitest": "^3.2.7",
     "wrangler": "^4.169.0"
   }

@@ -1,0 +1,139 @@
+// 全文検索ページ（W-18）。転置索引のシャードを取得し、
+// AND + tf-idf で並べ、DOM は textContent と <mark> 分割だけで作る。
+import { tokenize } from '../lib/tokenize.js';
+import { shardOf, scoreResults } from '../lib/search-core.js';
+
+const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
+const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
+const form = document.getElementById('fulltext-form') as HTMLFormElement | null;
+const input = document.getElementById('fulltext-input') as HTMLInputElement | null;
+const results = document.getElementById('search-results');
+const status = document.getElementById('search-status');
+
+interface Manifest {
+  hash: string;
+  docCount: number;
+  termShards: number;
+  docShards: number;
+}
+
+let manifestPromise: Promise<Manifest | null> | null = null;
+function loadManifest(): Promise<Manifest | null> {
+  if (!manifestPromise) {
+    manifestPromise = fetch(`${origin}/manifest.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+  }
+  return manifestPromise;
+}
+
+const fileCache = new Map<string, Promise<any>>();
+function loadJson(path: string, hash: string): Promise<any> {
+  let p = fileCache.get(path);
+  if (!p) {
+    p = fetch(`${origin}/${path}${hash ? `?h=${hash}` : ''}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    fileCache.set(path, p);
+  }
+  return p;
+}
+
+function excerptNodes(excerpt: string, tokens: string[]): Node[] {
+  const nodes: Node[] = [];
+  const lower = excerpt.toLowerCase();
+  let i = 0;
+  while (i < excerpt.length) {
+    let hit = '';
+    for (const t of tokens) {
+      if (t && lower.startsWith(t, i) && t.length > hit.length) hit = t;
+    }
+    if (hit) {
+      const mark = document.createElement('mark');
+      mark.textContent = excerpt.slice(i, i + hit.length);
+      nodes.push(mark);
+      i += hit.length;
+    } else {
+      let j = i + 1;
+      while (j < excerpt.length) {
+        const any = tokens.some((t) => t && lower.startsWith(t, j));
+        if (any) break;
+        j++;
+      }
+      nodes.push(document.createTextNode(excerpt.slice(i, j)));
+      i = j;
+    }
+  }
+  return nodes;
+}
+
+async function runSearch(q: string) {
+  if (!results || !status) return;
+  results.replaceChildren();
+  status.textContent = '';
+  const tokens = [...new Set(tokenize(q))];
+  if (!tokens.length) {
+    status.textContent = '検索語を入力してください。';
+    return;
+  }
+  const manifest = await loadManifest();
+  if (!manifest) {
+    status.textContent = '索引を読み込めませんでした。';
+    return;
+  }
+  const postingsList: { term: string; postings: Record<string, number> }[] = [];
+  for (const term of tokens) {
+    const shard = await loadJson(`t/${shardOf(term, manifest.termShards)}.json`, manifest.hash);
+    postingsList.push({ term, postings: shard?.[term] ?? {} });
+  }
+  const hits = scoreResults(postingsList, manifest.docCount).slice(0, 20);
+  if (!hits.length) {
+    status.textContent = '一致するページはありません。';
+    return;
+  }
+  status.textContent = `${hits.length} 件`;
+  const docShardsNeeded = new Map<number, string[]>();
+  for (const h of hits) {
+    const n = shardOf(h.slug, manifest.docShards);
+    if (!docShardsNeeded.has(n)) docShardsNeeded.set(n, []);
+    docShardsNeeded.get(n)!.push(h.slug);
+  }
+  const docs = new Map<string, [string, string]>();
+  for (const [n] of docShardsNeeded) {
+    const shard = await loadJson(`d/${n}.json`, manifest.hash);
+    if (shard) for (const [slug, v] of Object.entries(shard)) docs.set(slug, v as [string, string]);
+  }
+  for (const h of hits) {
+    const doc = docs.get(h.slug);
+    const article = document.createElement('article');
+    const h3 = document.createElement('h3');
+    const a = document.createElement('a');
+    a.href = `${siteBase}${h.slug}/`;
+    a.textContent = doc?.[0] ?? h.slug;
+    h3.appendChild(a);
+    article.appendChild(h3);
+    if (doc?.[1]) {
+      const p = document.createElement('p');
+      for (const node of excerptNodes(doc[1], tokens)) p.appendChild(node);
+      article.appendChild(p);
+    }
+    results.appendChild(article);
+  }
+}
+
+if (form && input) {
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    const url = new URL(location.href);
+    if (q) url.searchParams.set('q', q);
+    else url.searchParams.delete('q');
+    history.replaceState(null, '', url);
+    void runSearch(q);
+  });
+  const initial = new URLSearchParams(location.search).get('q');
+  if (initial) {
+    input.value = initial;
+    void runSearch(initial);
+  }
+}

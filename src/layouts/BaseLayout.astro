@@ -80,7 +80,7 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
           <nav class="page-tabs">
             <a href={pageUrl(slug!)} class="active">ページ</a>
             <a href={editUrl(slug!)}>編集</a>
-            <a href={historyUrl(slug!, collection ?? 'page')}>履歴</a>
+            <a href={historyUrl(`content/${collection ?? 'page'}/${slug!}.md`)}>履歴</a>
           </nav>
         )}
         <article class="article">
@@ -102,7 +102,7 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
             <h3>ツール</h3>
             <ul>
               <li><a href={pageUrl(slug!)}>固定リンク</a></li>
-              <li><a href={historyUrl(slug!, collection ?? 'page')}>ページ情報</a></li>
+              <li><a href={historyUrl(`content/${collection ?? 'page'}/${slug!}.md`)}>ページ情報</a></li>
             </ul>
           </nav>
         )}

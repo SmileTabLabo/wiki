@@ -8,11 +8,9 @@ import { isValidSlug } from './slug.js';
  * 加えて `relations: [{type, target}]` の明示的な関連も受け付ける。
  * type は仕様6章の関連種別（搭載・内蔵・互換・代替・製造など）を表す文字列。
  */
-export const RELATION_FIELDS: string[] = [
-  'maker', 'manufacturer', 'series', 'soc', 'cpu', 'gpu', 'chipmaker',
-  'target_device', 'target', 'developer', 'successor', 'predecessor',
-  'related_soc', 'verified_targets',
-];
+// @ts-ignore JS モジュール（索引生成スクリプトと共有）
+import { RELATION_FIELDS } from './relation-fields.js';
+export { RELATION_FIELDS };
 
 export interface Relation {
   field: string;
