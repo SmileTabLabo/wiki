@@ -1,15 +1,11 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { loadPages } from '../../lib/content';
-import { pageUrl } from '../../lib/url.js';
-import { cleanText } from '../../lib/slug.js';
-const projects = loadPages().filter((p) => p.collection === 'project');
+import { projectListProps } from '../../lib/projectlist';
+
+const props = projectListProps(1);
 ---
-<BaseLayout title="配布物一覧">
+
+<BaseLayout title="配布物一覧" links={props?.links ?? []}>
   <h1>配布物一覧</h1>
-  <ul>
-    {projects.map((p) => (
-      <li><a href={pageUrl(p.slug)}>{cleanText(String(p.data.name ?? p.slug))}</a>{p.data.status ? `（${cleanText(String(p.data.status))}）` : ''}</li>
-    ))}
-  </ul>
+  {props && <Fragment set:html={props.assembled} />}
 </BaseLayout>

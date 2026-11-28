@@ -1,0 +1,21 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { loadPages } from '../../../lib/content';
+import { projectListPaths, PROJECTS_PER_PAGE, type ProjectListProps } from '../../../lib/projectlist';
+
+export function getStaticPaths() {
+  const total = loadPages().filter((p) => p.collection === 'project').length;
+  const pages = Math.max(1, Math.ceil(total / PROJECTS_PER_PAGE));
+  const out = [];
+  for (let n = 2; n <= pages; n++) out.push(...projectListPaths(n));
+  return out;
+}
+
+type Props = ProjectListProps;
+const { assembled, links } = Astro.props;
+---
+
+<BaseLayout title="配布物一覧" links={links}>
+  <h1>配布物一覧</h1>
+  <Fragment set:html={assembled} />
+</BaseLayout>

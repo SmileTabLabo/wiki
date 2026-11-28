@@ -256,6 +256,7 @@ function main() {
   // 基準は上限を満たすのに必要な最小限として5割にした（旧2割では
   // 一般的な語まで落ちていた）。
   const stopTerms = new Set();
+  const STOP_FILE_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024) - 1024;
   if (docs.length >= 50) {
     for (const [term, postings] of inverted) {
       if (postings.size > docs.length * 0.5) stopTerms.add(term);
@@ -263,7 +264,33 @@ function main() {
     for (const term of stopTerms) {
       const postings = inverted.get(term);
       inverted.delete(term);
-      put(`x/${fnv1a(term).toString(16)}.json`, { [term]: Object.fromEntries(postings) });
+      const hex = fnv1a(term).toString(16);
+      const whole = { [term]: Object.fromEntries(postings) };
+      if (Buffer.byteLength(JSON.stringify(whole)) <= STOP_FILE_LIMIT) {
+        put(`x/${hex}.json`, whole);
+      } else {
+        // 1語ぶんの転置リスト自体が上限を超える場合は、投稿リストを
+        // 分割して書く（項目が1つだけのオブジェクトは汎用の分割では
+        // 割れないため）。読み側は {"split": N} を見て結合する
+        const chunks = [];
+        let cur = [];
+        let curSize = 0;
+        for (const [slug, tf] of postings) {
+          const s = slug.length + String(tf).length + 8;
+          if (cur.length && curSize + s > STOP_FILE_LIMIT) {
+            chunks.push(cur);
+            cur = [];
+            curSize = 0;
+          }
+          cur.push([slug, tf]);
+          curSize += s;
+        }
+        if (cur.length) chunks.push(cur);
+        chunks.forEach((entries, i) => {
+          files.set(`x/${hex}.${i}.json`, JSON.stringify({ [term]: Object.fromEntries(entries) }));
+        });
+        files.set(`x/${hex}.json`, JSON.stringify({ split: chunks.length }));
+      }
     }
   }
 
@@ -296,7 +323,8 @@ function main() {
   // s/ names/ idx/ backlinks/ redirects/ のうち上限を超えるものは、
   // 本体を {"split": N} にし、中身を <名前>.<番号>.json へ分ける。
   const SPLIT_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024);
-  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers|x)\//.test(rel));
+  // x/ は生成時に投稿リスト自体を分割済みのため、ここでは対象にしない
+  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers)\//.test(rel));
   for (const rel of splitTargets) {
     const content = files.get(rel);
     if (Buffer.byteLength(content) <= SPLIT_LIMIT) continue;

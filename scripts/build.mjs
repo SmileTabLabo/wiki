@@ -275,6 +275,24 @@ function buildModel() {
       }
     }
   }
+  // 配布物一覧（/project/）: 全件を1ページに並べず、上限ごとにページ分け
+  // する（描画側 src/lib/projectlist.ts と同じ並び・上限）。
+  // 1ページ目は静的ページとしても常に期待されるが、指紋で追跡し、
+  // ページ数が減ったときの残骸除去と状態変更の伝播を効かせる
+  {
+    const projects = pages.filter((p) => p.collection === 'project');
+    const totalPages = Math.max(1, Math.ceil(projects.length / MEMBERS_PER_PAGE));
+    for (let n = 1; n <= totalPages; n++) {
+      const slice = projects.slice((n - 1) * MEMBERS_PER_PAGE, n * MEMBERS_PER_PAGE);
+      const sliceSig = slice
+        .map((x) => `${x.slug}=${pageDisplayName(x)}=${String(x.data.status ?? '')}`)
+        .join(',');
+      outputs.set(`projlist:${n}`, {
+        file: n === 1 ? 'project/index.html' : `project/p/${n}/index.html`,
+        fp: sha(`projlist|${sliceSig}|${totalPages}`),
+      });
+    }
+  }
   return { pages, outputs, resolved };
 }
 

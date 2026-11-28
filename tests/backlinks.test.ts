@@ -80,4 +80,16 @@ describe('参照元の全件一覧（M-2）', () => {
     expect(read('hub/index.html')).toContain('参照元の一覧（全201件）');
     expect(read('low/index.html')).not.toContain('参照元の一覧');
   });
+
+  it('配布物一覧も上限ごとにページ分けされる（全件ページの上限）', () => {
+    // このフィクスチャでは project コレクションが202件ある
+    const p1 = read('project/index.html');
+    expect(countItems(p1)).toBe(200);
+    expect(p1).toContain('1 / 2');
+    const p2 = read('project/p/2/index.html');
+    // 2ページ目はリンカー最後の1件＋「唯一の参照」の2件
+    expect(countItems(p2)).toBe(1);
+    expect(p2).toContain('唯一の参照');
+    expect(p2).toContain('2 / 2');
+  });
 });

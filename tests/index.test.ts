@@ -178,6 +178,43 @@ describe('よく出る語の除外（計画 R-12）', () => {
     expect(hits).toHaveLength(60);
   });
 
+  it('大きい除外語ファイルは投稿リスト自体が分割される（W-17: 1ファイル上限）', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-stop-split-'));
+    const content = path.join(base, 'content/device');
+    fs.mkdirSync(content, { recursive: true });
+    for (let i = 0; i < 60; i++) {
+      fs.writeFileSync(
+        path.join(content, `p-${i}.md`),
+        `---\nname: ページ${i}\n---\n共通の定型文です。unique${i} です。\n`,
+      );
+    }
+    const emptyDist = path.join(base, 'dist');
+    fs.mkdirSync(emptyDist, { recursive: true });
+    const out4 = path.join(base, 'out');
+    execFileSync('node', ['scripts/build-index.mjs', '--dist', emptyDist, '--out', out4], {
+      cwd: process.cwd(),
+      encoding: 'utf-8',
+      env: {
+        ...process.env,
+        CONTENT_DIR: path.join(base, 'content'),
+        DATA_DIR: path.join(base, 'data'),
+        STL_CACHE_DIR: path.join(base, 'cache'),
+        STL_SPLIT_LIMIT: '1200',
+      },
+    });
+    const hex = fnv1a('共通').toString(16);
+    const head = JSON.parse(fs.readFileSync(path.join(out4, `x/${hex}.json`), 'utf-8'));
+    expect(typeof head.split).toBe('number');
+    expect(head.split).toBeGreaterThan(1);
+    const merged: Record<string, number> = {};
+    for (let i = 0; i < head.split; i++) {
+      const part = JSON.parse(fs.readFileSync(path.join(out4, `x/${hex}.${i}.json`), 'utf-8'));
+      Object.assign(merged, part['共通']);
+    }
+    expect(Object.keys(merged)).toHaveLength(60);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
   it('5割以下に出る語は除外されず転置リストに残る（M-3: 基準は2割から5割へ）', () => {
     expect(manifest3.stopTerms).not.toContain('中頻');
     const shard = JSON.parse(

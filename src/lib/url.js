@@ -32,6 +32,12 @@ export function backlinksUrl(slug, page = 1) {
   return `${BASE}${enc(slug)}/backlinks/`;
 }
 
+/** 配布物一覧の URL（2ページ目以降は /project/p/<n>/） */
+export function projectListUrl(page = 1) {
+  if (page > 1) return `${BASE}project/p/${page}/`;
+  return `${BASE}project/`;
+}
+
 /** サイト内の静的アセット（先頭の / は付けない） */
 export function assetUrl(p) {
   return `${BASE}${String(p).replace(/^\/+/, '')}`;
