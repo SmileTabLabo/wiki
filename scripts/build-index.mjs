@@ -263,7 +263,9 @@ function main() {
   for (const [term, postings] of inverted) {
     totalBytes += term.length * 2 + JSON.stringify(Object.fromEntries(postings)).length;
   }
-  const termShards = planShardCount(totalBytes);
+  // 目標は小さめにする: 中頻度の語は1語で数十KBの転置リストになり、
+  // ハッシュの偏りで同じシャードに重なると 200KB を超えるため（W-17/W-18）
+  const termShards = planShardCount(totalBytes, 32 * 1024);
   const tShards = new Map();
   for (const [term, postings] of inverted) {
     const n = shardOf(term, termShards);
