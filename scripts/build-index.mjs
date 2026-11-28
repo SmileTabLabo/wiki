@@ -296,7 +296,9 @@ function main() {
     let cur = [];
     let curSize = 2;
     for (const e of entries) {
-      const s = JSON.stringify(e[1]).length + (e[0] ? JSON.stringify(e[0]).length + 1 : 0) + 1;
+      // サイズはバイト数で見積もる（日本語は1文字3バイトになるため）
+      const s =
+        Buffer.byteLength(JSON.stringify(e[1])) + (e[0] ? Buffer.byteLength(JSON.stringify(e[0])) + 1 : 0) + 1;
       if (cur.length && curSize + s > SPLIT_LIMIT) {
         parts.push(cur);
         cur = [];
