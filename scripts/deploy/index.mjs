@@ -1,7 +1,7 @@
 /**
  * 配信アダプタの入口（W-23）。
  * prepare(dir, target): ビルド成果物を配信先の形式に合わせる。
- * deploy: 実際のアップロード（CI の deploy ジョブからのみ呼ぶ）。
+ * deploySite(): 実際のアップロード。CLI 入口は cli.mjs（N-18）。
  * 配信先は site.config.mjs の DEPLOY_TARGET で切り替える。
  */
 import fs from 'node:fs';
@@ -26,21 +26,14 @@ function loadDeployConfig() {
   }
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const val = (name, def) => {
-    const i = args.indexOf(name);
-    return i >= 0 && args[i + 1] ? args[i + 1] : def;
-  };
-  const dir = path.resolve(process.cwd(), val('--dir', 'dist'));
-  const searchDir = path.resolve(process.cwd(), val('--search-dir', 'out/search'));
+export async function deploySite({ dir, searchDir }) {
   const target = siteConfig.DEPLOY_TARGET;
   const cfg = loadDeployConfig();
   prepareDeploy(dir, target);
   if (target === 'cloudflare-pages') {
     deployCloudflarePages({
       dir,
-      searchDir: fs.existsSync(searchDir) ? searchDir : null,
+      searchDir: searchDir && fs.existsSync(searchDir) ? searchDir : null,
       siteProject: cfg.cloudflare?.siteProject ?? 'stl',
       searchProject: cfg.cloudflare?.searchProject ?? 'stl-search',
     });
@@ -58,11 +51,4 @@ async function main() {
   } else if (target === 'github-pages') {
     console.log('[deploy] GitHub Pages 向けの変換まで完了。アップロードはワークフローの actions が行います。');
   }
-}
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  main().catch((e) => {
-    console.error(`[deploy] 失敗: ${e.message}`);
-    process.exit(1);
-  });
 }

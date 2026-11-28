@@ -1,7 +1,9 @@
 import type { RenderContext } from './context';
 
 /** 見出し直下の <llm> マーカーとして認める形（表記揺れを含む） */
-const LLM_TAG_RE = /^<\s*llm\s*\/?>$/i;
+export const LLM_TAG_RE = /^<\s*llm\s*\/?>$/i;
+/** 行末の <llm> マーカー（出典の項目末尾など、N-21） */
+export const LLM_TAG_AT_END_RE = /<\s*llm\s*\/?>\s*$/i;
 /** <llm で始まる類似タグ（マーカー以外の位置に現れたもの） */
 const LLM_LIKE_RE = /^<\s*llm(?=[\s/>])/i;
 

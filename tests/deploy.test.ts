@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 // @ts-ignore JS モジュール
-import { signRequest } from '../scripts/deploy/r2.mjs';
+import { signRequest, parseListXml } from '../scripts/deploy/r2.mjs';
 // @ts-ignore JS モジュール
 import { prepareGithubPages } from '../scripts/deploy/github-pages.mjs';
 // @ts-ignore JS モジュール
@@ -43,12 +43,42 @@ describe('github-pages の prepare', () => {
   });
 });
 
+describe('R2 の一覧解析（N-19）', () => {
+  it('Key と ETag の間に LastModified があっても読める', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <IsTruncated>false</IsTruncated>
+  <Contents>
+    <Key>index.html</Key>
+    <LastModified>2026-11-28T00:00:00.000Z</LastModified>
+    <ETag>&quot;900150983cd24fb0d6963f7d28e17f72&quot;</ETag>
+    <Size>123</Size>
+  </Contents>
+  <Contents>
+    <Key>a&amp;b/page.html</Key>
+    <ETag>"d41d8cd98f00b204e9800998ecf8427e"</ETag>
+    <LastModified>2026-11-28T00:00:00.000Z</LastModified>
+  </Contents>
+</ListBucketResult>`;
+    const { keys, truncated } = parseListXml(xml);
+    expect(keys.get('index.html')).toBe('900150983cd24fb0d6963f7d28e17f72');
+    expect(keys.get('a&b/page.html')).toBe('d41d8cd98f00b204e9800998ecf8427e');
+    expect(truncated).toBe(false);
+  });
+});
+
 describe('headers', () => {
   it('本体用 CSP に必要な指令がある', () => {
     const h = siteHeaders();
     expect(h).toContain("default-src 'none'");
     expect(h).toContain("frame-ancestors 'none'");
     expect(h).toContain('X-Content-Type-Options: nosniff');
+  });
+  it('img-src は組織のパスまで絞る（N-10）', () => {
+    const h = siteHeaders();
+    expect(h).toContain('https://cdn.jsdelivr.net/gh/SmileTabLabo/');
+    expect(h).toContain('https://raw.githubusercontent.com/SmileTabLabo/');
+    expect(h).not.toContain('img-src \'self\' https://cdn.jsdelivr.net https://raw.githubusercontent.com');
   });
   it('検索用は CORS とキャッシュ', () => {
     const h = searchHeaders();

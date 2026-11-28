@@ -1,11 +1,12 @@
 import path from 'node:path';
 import { loadPages, updatedStr, type PageEntry } from './content';
 // @ts-ignore JS モジュール
-import { collectHistory, type GitHistory, type GitCommit } from './gitlog-core.js';
+import { collectHistory, slugFromContentPath, type GitHistory, type GitCommit } from './gitlog-core.js';
 
 /**
  * git 履歴（W-15）。収集の中核は gitlog-core.js。
  * 日付は unix 秒で比較し、表示だけ Asia/Tokyo で整形する。
+ * 行への変換は一度だけ行ってメモ化する（N-2）。
  */
 
 export interface FileCommit {
@@ -26,13 +27,19 @@ export interface RecentChange {
   hash: string;
 }
 
+const ROOT = process.cwd();
+const CONTENT_DIR = process.env.CONTENT_DIR
+  ? path.resolve(ROOT, process.env.CONTENT_DIR)
+  : path.join(ROOT, 'content');
+
 let historyCache: GitHistory | null = null;
 
 export function loadHistory(): GitHistory {
   if (historyCache) return historyCache;
   historyCache = collectHistory({
-    cwd: process.cwd(),
-    cacheFile: path.join(process.cwd(), '.cache/gitlog.json'),
+    cwd: ROOT,
+    contentDir: CONTENT_DIR,
+    cacheFile: path.join(ROOT, '.cache/gitlog.json'),
   }) as GitHistory;
   if (historyCache?.shallow) {
     console.warn('[build] 浅い clone のため git 履歴を使いません（frontmatter にフォールバック）');
@@ -52,11 +59,6 @@ export function formatDate(unixSec: number): string {
   const parts = dateFmt.formatToParts(new Date(unixSec * 1000));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
   return `${get('year')}-${get('month')}-${get('day')}`;
-}
-
-function slugFromContentPath(p: string): { collection: string; slug: string } | null {
-  const m = p.replace(/\\/g, '/').match(/(?:^|\/)content\/([^/]+)\/([^/]+)\.md$/);
-  return m ? { collection: m[1], slug: m[2] } : null;
 }
 
 /** ページの最終コミット（無ければ null） */
@@ -102,8 +104,17 @@ function authorName(c: GitCommit): string {
   return c.author;
 }
 
-function commitRow(c: GitCommit): RecentRow {
-  const bySlug = new Map(loadPages().map((p) => [p.slug, p]));
+// slug → ページの対応表は loadPages の結果ごとに一度だけ作る
+let bySlugCache: { pages: PageEntry[]; map: Map<string, PageEntry> } | null = null;
+function bySlugMap(): Map<string, PageEntry> {
+  const pages = loadPages();
+  if (!bySlugCache || bySlugCache.pages !== pages) {
+    bySlugCache = { pages, map: new Map(pages.map((p) => [p.slug, p])) };
+  }
+  return bySlugCache.map;
+}
+
+function commitRow(c: GitCommit, bySlug: Map<string, PageEntry>): RecentRow {
   const changes: RecentRowChange[] = [];
   const seen = new Set<string>();
   for (const ch of c.changes) {
@@ -144,23 +155,57 @@ function fallbackRows(): RecentRow[] {
     .map(({ time, ...row }: any) => row as RecentRow);
 }
 
+let rowsCache: { history: GitHistory; pages: PageEntry[]; rows: RecentRow[] } | null = null;
+
+/** 最近の更新の全行（新しい順）。一度だけ変換してメモ化する（N-2） */
 export function recentRows(): RecentRow[] {
   const h = loadHistory();
-  if (h.commits.length) return h.commits.map(commitRow);
-  return fallbackRows();
+  const pages = loadPages();
+  if (rowsCache && rowsCache.history === h && rowsCache.pages === pages) return rowsCache.rows;
+  const bySlug = bySlugMap();
+  const rows = h.commits.length ? h.commits.map((c) => commitRow(c, bySlug)) : fallbackRows();
+  rowsCache = { history: h, pages, rows };
+  return rows;
 }
 
+let oldestCache: { rows: RecentRow[]; oldest: RecentRow[] } | null = null;
+function oldestFirstRows(): RecentRow[] {
+  const rows = recentRows();
+  if (!oldestCache || oldestCache.rows !== rows) {
+    oldestCache = { rows, oldest: [...rows].reverse() };
+  }
+  return oldestCache.oldest;
+}
+
+export function recentTotalPages(): number {
+  return Math.max(1, Math.ceil(recentRows().length / RECENT_PER_PAGE));
+}
+
+/**
+ * 古い側から数えたチャンク（0始まり）の行を、新しい順で返す。
+ * ページ分割は古い側から固定されるため、新しいコミットが増えても
+ * 古いチャンクの内容は変わらない（N-2）。
+ */
+export function recentChunkRows(chunkIndex: number): RecentRow[] {
+  const oldest = oldestFirstRows();
+  const slice = oldest.slice(chunkIndex * RECENT_PER_PAGE, (chunkIndex + 1) * RECENT_PER_PAGE);
+  return slice.reverse();
+}
+
+/**
+ * URL 上のページ番号（1 = 最新、/recent/ 本体）で引く。
+ * 最新ページは recentChunkRows(総ページ数-1) と同じ。
+ */
 export function recentPage(n: number): { rows: RecentRow[]; totalPages: number } {
-  const all = recentRows();
-  const totalPages = Math.max(1, Math.ceil(all.length / RECENT_PER_PAGE));
-  return { rows: all.slice((n - 1) * RECENT_PER_PAGE, n * RECENT_PER_PAGE), totalPages };
+  const totalPages = recentTotalPages();
+  const chunkIndex = Math.min(Math.max(totalPages - n, 0), totalPages - 1);
+  return { rows: recentChunkRows(chunkIndex), totalPages };
 }
 
 /** トップページ用の最近の更新（ページ単位、最新コミット） */
 export function recentChanges(limit = 50): RecentChange[] {
   const h = loadHistory();
-  const pages = loadPages().filter((p) => !p.virtual);
-  const bySlug = new Map(pages.map((p) => [p.slug, p]));
+  const bySlug = bySlugMap();
   const out: RecentChange[] = [];
   const seen = new Set<string>();
   if (h.commits.length) {
@@ -169,7 +214,7 @@ export function recentChanges(limit = 50): RecentChange[] {
         const info = slugFromContentPath(ch.path);
         if (!info || seen.has(info.slug)) continue;
         const page = bySlug.get(info.slug);
-        if (!page) continue;
+        if (!page || page.virtual) continue;
         seen.add(info.slug);
         out.push({
           slug: info.slug,

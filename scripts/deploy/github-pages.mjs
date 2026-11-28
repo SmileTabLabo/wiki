@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadContent, parseYamlText } from '../../src/lib/load.js';
 import { resolveRedirects } from '../../src/lib/redirects.js';
+import { pageUrl } from '../../src/lib/url.js';
 
 /**
  * GitHub Pages 向けの変換（W-23）。
@@ -23,9 +24,10 @@ export function prepareGithubPages(dir) {
     const dest = path.join(dir, from, 'index.html');
     if (fs.existsSync(dest)) continue; // 実ページがある場合は上書きしない
     fs.mkdirSync(path.dirname(dest), { recursive: true });
+    const target = pageUrl(to);
     fs.writeFileSync(
       dest,
-      `<!doctype html><html lang="ja"><head><meta charset="utf-8" /><meta http-equiv="refresh" content="0; url=/${to}/" /><link rel="canonical" href="/${to}/" /><title>転送</title></head><body><p><a href="/${to}/">/${to}/</a> へ転送します。</p></body></html>\n`,
+      `<!doctype html><html lang="ja"><head><meta charset="utf-8" /><meta http-equiv="refresh" content="0; url=${target}" /><link rel="canonical" href="${target}" /><title>転送</title></head><body><p><a href="${target}">${target}</a> へ転送します。</p></body></html>\n`,
     );
   }
   // _headers / _redirects は GitHub Pages では無効なので取り除く

@@ -9,6 +9,7 @@
  * コード版・設定が変わった場合と、キャッシュが無い場合は全ビルドする。
  * --check は一時ディレクトリへ全ビルドして検証だけを行い、成果物もキャッシュも残さない。
  * --verify-against は全ビルドの結果を指定ディレクトリと比較する（W-21 の夜間照合）。
+ * グラフの構築は描画側と共有の graph-core.js を使う（N-22）。
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -16,11 +17,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadContent, parseYamlText } from '../src/lib/load.js';
 import { resolveRedirects } from '../src/lib/redirects.js';
-import { RELATION_FIELDS } from '../src/lib/relation-fields.js';
-import { collectHistory } from '../src/lib/gitlog-core.js';
+import { buildGraphModel } from '../src/lib/graph-core.js';
+import { collectHistory, slugFromContentPath } from '../src/lib/gitlog-core.js';
+import { resolveMediaUrl, validateLedgerEntry } from '../src/lib/media-resolve.js';
 import { siteConfig } from '../site.config.mjs';
 import { siteHeaders } from './deploy/headers.mjs';
 import { prepareDeploy } from './deploy/index.mjs';
+
+process.env.STL_BUILD = '1';
 
 const args = process.argv.slice(2);
 const has = (f) => args.includes(f);
@@ -33,11 +37,14 @@ const DIST = path.resolve(ROOT, process.env.STL_DIST_DIR ?? 'dist');
 const CACHE_DIR = path.resolve(ROOT, process.env.STL_CACHE_DIR ?? '.cache');
 const SEARCH_OUT = path.resolve(ROOT, process.env.STL_SEARCH_OUT ?? 'out/search');
 const CONTENT_DIR = process.env.CONTENT_DIR ? path.resolve(ROOT, process.env.CONTENT_DIR) : path.join(ROOT, 'content');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(ROOT, process.env.DATA_DIR) : path.join(ROOT, 'data');
 const FP_FILE = path.join(CACHE_DIR, 'fingerprints.json');
 // 並行実行が衝突しないよう、作業ディレクトリはプロセスごとに分ける（verify だけは
 // ワークフローが参照するため固定名にする）
 const RUN_TMP = `.build/run-${process.pid}`;
 const FILE_LIMIT = Number(process.env.FILE_LIMIT ?? 20000);
+const MEMBERS_PER_PAGE = 200;
+const RECENT_PER_PAGE = 50;
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -52,9 +59,10 @@ function run(cmd, cmdArgs, env = {}, opts = {}) {
 }
 const astroBin = path.join(ROOT, 'node_modules/astro/bin/astro.mjs');
 function astroBuild(outDir, renderListFile) {
-  const env = { STL_OUT_DIR: outDir };
+  const env = { STL_OUT_DIR: outDir, STL_BUILD: '1' };
   if (renderListFile) env.STL_RENDER_LIST = renderListFile;
   if (process.env.CONTENT_DIR) env.CONTENT_DIR = process.env.CONTENT_DIR;
+  if (process.env.DATA_DIR) env.DATA_DIR = process.env.DATA_DIR;
   run(process.execPath, [astroBin, 'build'], env);
 }
 
@@ -75,109 +83,57 @@ function codeVersion() {
   return sha(parts.join('\n')).slice(0, 16);
 }
 
-const WIKILINK_RE = /\[\[([^\[\]|\n]{1,64})(?:\|[^\[\]\n]*)?\]\]/g;
 const MEDIA_RE = /\/m\/[0-9a-f]{64}\.[a-z0-9]{2,5}/g;
-const CATEGORY_COLLECTIONS = new Set(['category', 'series', 'maker']);
-const MEMBERS_PER_PAGE = 200;
+
+function loadLedger() {
+  const org = String(siteConfig.GITHUB_REPO).split('/')[0];
+  const ledger = new Map();
+  try {
+    const parsed = parseYamlText(fs.readFileSync(path.join(DATA_DIR, 'files.yaml'), 'utf-8'), 'data/files.yaml');
+    for (const raw of parsed?.files ?? []) {
+      const { entry, error } = validateLedgerEntry(raw, org);
+      if (!error && entry) ledger.set(entry.sha256, entry);
+    }
+  } catch {
+    /* 台帳が無ければ空 */
+  }
+  return ledger;
+}
 
 function buildModel() {
   const pages = loadContent(CONTENT_DIR);
-  const bySlug = new Map(pages.map((p) => [p.slug, p]));
   let redirectsRaw = {};
   try {
-    redirectsRaw = parseYamlText(fs.readFileSync(path.join(process.env.DATA_DIR ? path.resolve(ROOT, process.env.DATA_DIR) : path.join(ROOT, 'data'), 'redirects.yaml'), 'utf-8'), 'data/redirects.yaml') ?? {};
+    redirectsRaw = parseYamlText(fs.readFileSync(path.join(DATA_DIR, 'redirects.yaml'), 'utf-8'), 'data/redirects.yaml') ?? {};
   } catch {
     redirectsRaw = {};
   }
   const { resolved, errors } = resolveRedirects(new Set(pages.map((p) => p.slug)), redirectsRaw);
   if (errors.length) throw new Error(`転送表の検証に失敗:\n${errors.join('\n')}`);
 
-  // 関連（in/out）
-  const inRel = new Map();
-  const outTargets = new Map();
-  for (const p of pages) {
-    const targets = new Set();
-    for (const f of RELATION_FIELDS) {
-      for (const v of asList(p.data[f])) {
-        if (typeof v === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) && v !== p.slug) targets.add(v);
-      }
-    }
-    for (const r of asList(p.data.relations)) {
-      if (r && typeof r === 'object' && typeof r.target === 'string' && r.target !== p.slug) targets.add(r.target);
-    }
-    const re = new RegExp(WIKILINK_RE.source, 'g');
-    let m;
-    while ((m = re.exec(p.body ?? '')) !== null) {
-      const t = m[1].trim();
-      if (t && t !== p.slug) targets.add(t);
-    }
-    outTargets.set(p.slug, targets);
-    for (const t of targets) {
-      if (!inRel.has(t)) inRel.set(t, new Set());
-      inRel.get(t).add(p.slug);
-    }
-  }
+  // 描画側と共有のグラフ（関連・リンク・カテゴリ・転送）
+  const g = buildGraphModel(pages, redirectsRaw);
+  const nameOf = (slug) => g.nameOf(slug) ?? null;
 
-  // カテゴリ
-  const catChildren = new Map();
-  const catParents = new Map();
-  const directMembers = new Map();
-  const pushTo = (map, k, v) => {
-    if (!map.has(k)) map.set(k, []);
-    map.get(k).push(v);
-  };
-  for (const p of pages) {
-    if (CATEGORY_COLLECTIONS.has(p.collection) || p.virtual) {
-      const parents = [...new Set(asList(p.data.parents).map(String).filter((s) => s !== p.slug))];
-      if (parents.length) catParents.set(p.slug, parents);
-      for (const par of parents) pushTo(catChildren, par, p.slug);
-    }
-    for (const c of new Set(asList(p.data.categories).map(String))) {
-      if (c !== p.slug) pushTo(directMembers, c, p);
-    }
-  }
-  const walkSet = (start, map) => {
-    const result = new Set();
-    const stack = [...(map.get(start) ?? [])];
-    while (stack.length) {
-      const cur = stack.pop();
-      if (result.has(cur)) continue;
-      result.add(cur);
-      for (const n of map.get(cur) ?? []) stack.push(n);
-    }
-    result.delete(start);
-    return result;
-  };
-  const allMembers = (slug) => {
-    const scope = new Set([slug, ...walkSet(slug, catChildren)]);
-    const seen = new Set();
-    const out = [];
-    for (const s of scope) {
-      for (const p of directMembers.get(s) ?? []) {
-        if (p.slug === slug || seen.has(p.slug)) continue;
-        seen.add(p.slug);
-        out.push(p);
-      }
-    }
-    return out.sort((a, b) => String(a.data.name ?? a.slug).localeCompare(String(b.data.name ?? b.slug), 'ja') || a.slug.localeCompare(b.slug));
-  };
-  const sortByName = (arr) =>
-    [...arr].sort((a, b) => String(a.data.name ?? a.slug).localeCompare(String(b.data.name ?? b.slug), 'ja') || a.slug.localeCompare(b.slug));
+  // 履歴（最近の更新の指紋と、ページの最終更新に使う）
+  const history = collectHistory({
+    cwd: ROOT,
+    contentDir: CONTENT_DIR,
+    cacheFile: has('--check') ? undefined : path.join(CACHE_DIR, 'gitlog.json'),
+  });
 
-  // 履歴
-  const history = collectHistory({ cwd: ROOT, cacheFile: has('--check') ? undefined : path.join(CACHE_DIR, 'gitlog.json') });
-
-  // メディア解決（指紋用）
+  // メディア解決（指紋用、描画側と共有の解決ロジック）
   let mediaByHash = {};
   try {
     mediaByHash = JSON.parse(fs.readFileSync(process.env.STL_MEDIA_MANIFEST ?? path.join(CACHE_DIR, 'media.json'), 'utf-8')).byHash ?? {};
   } catch {
     mediaByHash = {};
   }
-
-  const nameOf = (slug) => {
-    const p = bySlug.get(slug);
-    return p ? String(p.data.name ?? p.slug) : null;
+  const ledger = loadLedger();
+  const mediaResolution = (ref) => {
+    const h = ref.slice(3, 67);
+    const url = resolveMediaUrl(h, { ledger, manifest: { byHash: mediaByHash }, r2Base: siteConfig.R2_PUBLIC_BASE });
+    return `${ref}=${url ?? 'missing'}`;
   };
 
   const outputs = new Map(); // key -> { file, fp }
@@ -187,61 +143,108 @@ function buildModel() {
     fp: sha(`static|${allNamesHash}|${history.head ?? ''}`),
   });
 
-  const recentFp = (n) => {
-    const commits = history.commits.slice((n - 1) * 50, n * 50);
-    const base = commits.length
-      ? commits.map((c) => `${c.hash}:${c.subject}:${c.changes.map((x) => x.path + x.status).join(',')}`).join('\n')
-      : pages.filter((p) => p.data.updated).map((p) => `${p.slug}:${p.data.updated}`).sort().join('\n');
-    return sha(`recent|${base}`);
+  // 最近の更新: 保持窓のコミットを行にし、古い側からチャンク化する（N-2）。
+  // 新しいコミットが増えても古いチャンクの指紋は変わらない。
+  const recentRowSig = (c) => {
+    const changes = [];
+    const seen = new Set();
+    for (const ch of c.changes) {
+      const info = slugFromContentPath(ch.path);
+      if (!info || seen.has(info.slug)) continue;
+      seen.add(info.slug);
+      const exists = g.bySlug.has(info.slug);
+      changes.push(`${info.slug}:${ch.status}:${exists ? nameOf(info.slug) ?? '' : '削除'}`);
+    }
+    return `${c.hash}:${c.time}:${c.subject}:${c.author}:${c.coAuthors.join(';')}:${changes.join(',')}`;
   };
-  const totalRecentPages = Math.max(1, Math.ceil(Math.max(history.commits.length, 1) / 50));
-  for (let n = 1; n <= totalRecentPages; n++) {
-    outputs.set(`recent:${n}`, {
-      file: n === 1 ? 'recent/index.html' : `recent/p/${n}/index.html`,
-      fp: recentFp(n),
-    });
+  let recentTotalChunks = 1;
+  if (history.commits.length) {
+    const oldestFirst = [...history.commits].reverse();
+    recentTotalChunks = Math.max(1, Math.ceil(oldestFirst.length / RECENT_PER_PAGE));
+    for (let i = 0; i < recentTotalChunks; i++) {
+      const chunk = oldestFirst.slice(i * RECENT_PER_PAGE, (i + 1) * RECENT_PER_PAGE);
+      outputs.set(`recent:${i}`, {
+        file: i === recentTotalChunks - 1 ? 'recent/index.html' : `recent/p/${recentTotalChunks - i}/index.html`,
+        fp: sha(`recent|${chunk.map(recentRowSig).join('\n')}`),
+      });
+    }
+  } else {
+    const base = pages.filter((p) => p.data.updated).map((p) => `${p.slug}:${p.data.updated}`).sort().join('\n');
+    outputs.set('recent:0', { file: 'recent/index.html', fp: sha(`recent|${base}`) });
   }
 
   for (const p of pages) {
     const own = sha(JSON.stringify({ d: p.data, b: p.body }));
-    const targetNames = [...(outTargets.get(p.slug) ?? [])]
-      .map((t) => `${t}=${nameOf(t) ?? '∅'}`)
+    // 外向き（関連＋本文リンク）: 対象の名称・存在と、転送先の名称（N-4 の 3）
+    const outTargets = new Set([
+      ...(g.outRel.get(p.slug) ?? []).map((r) => r.target),
+      ...(g.outLinks.get(p.slug) ?? []),
+    ]);
+    const targetNames = [...outTargets]
+      .map((t) => {
+        const dest = g.redirectTo.get(t);
+        return `${t}=${nameOf(t) ?? '∅'}>${dest ? `${dest}=${nameOf(dest) ?? '∅'}` : ''}`;
+      })
       .sort()
       .join(',');
-    const inSig = [...(inRel.get(p.slug) ?? [])]
-      .map((f) => `${f}=${nameOf(f) ?? ''}`)
-      .sort()
-      .join(',');
+    // 内向き（関連のみ。描画の逆引き節と対応）＋2段辿りの (ページ, 経由) と名称（N-4 の 2）
+    const inFrom = [...new Set((g.inRel.get(p.slug) ?? []).map((r) => r.from))];
+    const inSig = inFrom.map((f) => `${f}=${nameOf(f) ?? ''}`).sort().join(',');
+    const twoHop = [];
+    for (const via of inFrom) {
+      for (const r of g.inRel.get(via) ?? []) {
+        if (r.from === p.slug || r.from === via || inFrom.includes(r.from)) continue;
+        twoHop.push(`${r.from}=${nameOf(r.from) ?? ''}@${via}`);
+      }
+    }
+    const twoHopSig = [...new Set(twoHop)].sort().join(',');
     const catNames = [...asList(p.data.categories), ...asList(p.data.parents)]
       .map((c) => `${c}=${nameOf(String(c)) ?? ''}`)
       .join(',');
+    // カテゴリとして描画される場合の依存（N-4 の 1）: 直接の所属（名称・種別）、
+    // 子カテゴリ、全件数。カテゴリでないページでも同じ形で含める（安全側）。
+    const direct = g.directMembers.get(p.slug) ?? [];
+    const directSig = direct
+      .map((x) => `${x.slug}=${String(x.data.name ?? '')}@${x.collection}`)
+      .sort()
+      .join(',');
+    const childrenSig = (g.catChildren.get(p.slug) ?? [])
+      .map((s) => `${s}=${nameOf(s) ?? ''}`)
+      .sort()
+      .join(',');
+    const allCount = g.allMembers(p.slug).length;
     const fileHist = p.path ? history.files[p.path] : undefined;
     const updated = fileHist ? `${fileHist.hash}` : String(p.data.updated ?? '');
     const mediaRefs = [...new Set(p.body?.match(MEDIA_RE) ?? [])]
-      .map((ref) => {
-        const h = ref.slice(3, 67);
-        const e = mediaByHash[h];
-        return `${ref}=${e ? `${e.repo}@${e.commit}` : 'missing'}`;
-      })
+      .map(mediaResolution)
       .sort()
       .join(',');
     outputs.set(`page:${p.slug}`, {
       file: `${p.slug}/index.html`,
-      fp: sha([own, targetNames, inSig, catNames, updated, mediaRefs].join('|')),
+      fp: sha([own, targetNames, inSig, twoHopSig, catNames, directSig, childrenSig, String(allCount), updated, mediaRefs].join('|')),
     });
 
-    const isCat = CATEGORY_COLLECTIONS.has(p.collection) || p.virtual || catChildren.has(p.slug) || catParents.has(p.slug);
-    if (isCat) {
-      const direct = sortByName(directMembers.get(p.slug) ?? []);
-      const dPages = Math.max(1, Math.ceil(direct.length / MEMBERS_PER_PAGE));
+    // 参照元の全件一覧（上限を超えた場合のみ本体から誘導される）
+    if (inFrom.length) {
+      outputs.set(`backlinks:${p.slug}`, {
+        file: `${p.slug}/backlinks/index.html`,
+        fp: sha(`backlinks|${inSig}|${twoHopSig}`),
+      });
+    }
+
+    if (g.isCategory(p.slug)) {
+      const directSorted = [...direct].sort(
+        (a, b) => String(a.data.name ?? a.slug).localeCompare(String(b.data.name ?? b.slug), 'ja') || a.slug.localeCompare(b.slug),
+      );
+      const dPages = Math.max(1, Math.ceil(directSorted.length / MEMBERS_PER_PAGE));
       for (let n = 2; n <= dPages; n++) {
-        const slice = direct.slice((n - 1) * MEMBERS_PER_PAGE, n * MEMBERS_PER_PAGE);
+        const slice = directSorted.slice((n - 1) * MEMBERS_PER_PAGE, n * MEMBERS_PER_PAGE);
         outputs.set(`catpage:${p.slug}:${n}`, {
           file: `${p.slug}/p/${n}/index.html`,
           fp: sha(`catpage|${slice.map((x) => `${x.slug}=${String(x.data.name ?? '')}`).join(',')}|${dPages}`),
         });
       }
-      const all = allMembers(p.slug);
+      const all = g.allMembers(p.slug);
       const aPages = Math.max(1, Math.ceil(all.length / MEMBERS_PER_PAGE));
       for (let n = 1; n <= aPages; n++) {
         const slice = all.slice((n - 1) * MEMBERS_PER_PAGE, n * MEMBERS_PER_PAGE);
@@ -255,15 +258,47 @@ function buildModel() {
   return { pages, outputs, resolved };
 }
 
+/** 転送の作成日時（git blame の行ごとの committer-time）。取れなければ null */
+function redirectTimes() {
+  if (path.resolve(DATA_DIR) !== path.join(ROOT, 'data')) return null;
+  const file = path.join(DATA_DIR, 'redirects.yaml');
+  if (!fs.existsSync(file)) return null;
+  try {
+    const out = execFileSync('git', ['blame', '--line-porcelain', '--', 'data/redirects.yaml'], {
+      cwd: ROOT,
+      encoding: 'utf-8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    const times = new Map(); // 行番号(1始まり) -> committer-time
+    let cur = null;
+    for (const line of out.split('\n')) {
+      const head = /^[0-9a-f]{40} \d+ (\d+) \d+$/.exec(line);
+      if (head) cur = Number(head[1]);
+      else if (line.startsWith('committer-time ') && cur != null) {
+        times.set(cur, Number(line.slice('committer-time '.length)));
+      }
+    }
+    const bySlug = new Map();
+    const lines = fs.readFileSync(file, 'utf-8').split('\n');
+    lines.forEach((line, i) => {
+      const m = /^([a-z0-9]+(?:-[a-z0-9]+)*):/.exec(line);
+      if (m && times.has(i + 1)) bySlug.set(m[1], times.get(i + 1));
+    });
+    return bySlug;
+  } catch {
+    return null;
+  }
+}
+
 function writeSiteExtras(distDir, resolved) {
   fs.writeFileSync(path.join(distDir, '_headers'), siteHeaders());
-  const lines = [];
-  let count = 0;
-  for (const [from, to] of resolved) {
-    if (count >= 1800) break;
-    lines.push(`/${from}/ /${to}/ 301`);
-    count++;
+  // _redirects は新しい改名を優先する（N-23）。作成日時は git blame から取る
+  const times = redirectTimes();
+  const entries = [...resolved.entries()];
+  if (times) {
+    entries.sort((a, b) => (times.get(b[0]) ?? 0) - (times.get(a[0]) ?? 0));
   }
+  const lines = entries.slice(0, 1800).map(([from, to]) => `/${from}/ /${to}/ 301`);
   fs.writeFileSync(path.join(distDir, '_redirects'), lines.join('\n') + (lines.length ? '\n' : ''));
 }
 
@@ -279,6 +314,20 @@ function countFiles(dir) {
   return n;
 }
 
+function fileHashForCompare(rel, buf) {
+  // manifest.json は生成日時を含むため、その項目だけ落として比べる
+  if (rel === 'manifest.json') {
+    try {
+      const j = JSON.parse(buf.toString('utf-8'));
+      delete j.generatedAt;
+      return sha(JSON.stringify(j));
+    } catch {
+      /* そのまま比べる */
+    }
+  }
+  return sha(buf);
+}
+
 function compareDirs(a, b) {
   const diffs = [];
   const collect = (dir, base, out) => {
@@ -286,7 +335,7 @@ function compareDirs(a, b) {
       const p = path.join(dir, e.name);
       const rel = path.relative(base, p);
       if (e.isDirectory()) collect(p, base, out);
-      else out.set(rel, sha(fs.readFileSync(p)));
+      else out.set(rel, fileHashForCompare(rel, fs.readFileSync(p)));
     }
   };
   const ma = new Map();
@@ -309,7 +358,9 @@ async function main() {
   if (!has('--skip-media') && !check) {
     try {
       run(process.execPath, [path.join(ROOT, 'scripts/media-manifest.mjs')], {}, { quiet: true });
-    } catch {
+    } catch (e) {
+      // CI では台帳の失敗を握りつぶさない（B-11）
+      if (process.env.CI) throw new Error('メディア台帳の生成に失敗しました');
       console.warn('[build] メディア台帳の生成に失敗（既存の台帳かプレースホルダで続行）');
     }
   }
@@ -325,6 +376,13 @@ async function main() {
     writeSiteExtras(tmp, resolved);
     prepareDeploy(tmp, siteConfig.DEPLOY_TARGET);
     const diffs = compareDirs(tmp, path.resolve(ROOT, verifyAgainst));
+    // 検索の出力も照合する（N-5: 置き換え後に索引が古いまま残らないように）
+    const verifySearch = path.join(ROOT, '.build/verify-search');
+    fs.rmSync(verifySearch, { recursive: true, force: true });
+    run(process.execPath, [path.join(ROOT, 'scripts/build-index.mjs'), '--dist', '.build/verify', '--out', '.build/verify-search']);
+    if (fs.existsSync(SEARCH_OUT)) {
+      diffs.push(...compareDirs(verifySearch, SEARCH_OUT).map((d) => `search: ${d}`));
+    }
     if (diffs.length) {
       console.error(`[verify] 差分ビルドと全ビルドに不一致が ${diffs.length} 件:\n${diffs.slice(0, 50).join('\n')}`);
       process.exit(2);

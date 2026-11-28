@@ -3,6 +3,7 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { directMemberPaths, memberPageTitle, type MemberPageProps } from '../../../lib/memberpages';
 import { pageUrl } from '../../../lib/url.js';
 import { cleanText } from '../../../lib/slug.js';
+import { stripSysMarks } from '../../../lib/sysmark';
 
 export function getStaticPaths() {
   return directMemberPaths();
@@ -11,7 +12,7 @@ export function getStaticPaths() {
 interface Props extends MemberPageProps {}
 const props = Astro.props as Props;
 const name = cleanText(String(props.page.data.name ?? props.page.slug));
-const assembled = `<h2>所属ページ</h2>${props.listHtml}${props.navHtml}`;
+const assembled = stripSysMarks(`<h2>所属ページ</h2>${props.listHtml}${props.navHtml}`);
 ---
 
 <BaseLayout title={memberPageTitle(props, 'direct')} slug={props.page.slug} collection={props.page.collection} links={props.links}>

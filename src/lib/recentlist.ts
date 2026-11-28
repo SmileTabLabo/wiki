@@ -40,12 +40,15 @@ export function recentNavHtml(current: number, totalPages: number): string {
   return `<nav class="pagination"${sysAttr}>${parts.join(' ')}</nav>`;
 }
 
-/** 2ページ目以降の静的パス */
+/**
+ * 2ページ目以降の静的パス。URL の番号は新しい側から（2 = 2番目に新しい）、
+ * 差分ビルドのキーは古い側からのチャンク番号（N-2）。
+ */
 export function recentSubPaths(): { params: { n: string }; props: { n: number } }[] {
   const { totalPages } = recentPage(1);
   const out: { params: { n: string }; props: { n: number } }[] = [];
   for (let n = 2; n <= totalPages; n++) {
-    if (!shouldRender(`recent:${n}`)) continue;
+    if (!shouldRender(`recent:${totalPages - n}`)) continue;
     out.push({ params: { n: String(n) }, props: { n } });
   }
   return out;

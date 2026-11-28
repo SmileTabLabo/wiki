@@ -186,8 +186,11 @@ export function loadContent(contentDir) {
 }
 
 /**
- * 明示的にキャッシュを持つローダー。ファイル一覧と mtime/サイズの指紋が
- * 変わったら読み直すため、dev でも古いキャッシュが残らない（NP-9）。
+ * 明示的にキャッシュを持つローダー。
+ * ビルド時（STL_BUILD=1、scripts/build.mjs と Astro のビルド子プロセスが設定）は
+ * プロセス内で一度だけ読み、呼び出しごとの stat を一切しない（N-1）。
+ * dev ではファイル一覧と mtime/サイズの指紋が変わったら読み直すため、
+ * 古いキャッシュが残らない（NP-9）。
  */
 export function createLoader(contentDir) {
   let cached = null; // { fingerprint, pages }
@@ -205,6 +208,7 @@ export function createLoader(contentDir) {
   };
   return {
     loadPages() {
+      if (cached && process.env.STL_BUILD === '1') return cached.pages;
       const fp = fingerprint();
       if (cached && cached.fingerprint === fp) return cached.pages;
       const pages = loadContent(contentDir);

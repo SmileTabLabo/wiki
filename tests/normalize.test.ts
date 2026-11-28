@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 // @ts-ignore JS モジュール
-import { normalizeText, shardKey } from '../src/lib/normalize.js';
+import { normalizeText, shardKey, registrationKeys } from '../src/lib/normalize.js';
 
 describe('normalizeText', () => {
   it('全角英数を半角化し小文字にする', () => {
@@ -12,5 +12,18 @@ describe('normalizeText', () => {
   it('シャードキーは先頭2文字', () => {
     expect(shardKey(normalizeText('シリアルコンソール'))).toBe('シリ');
     expect(shardKey('a')).toBe('a');
+  });
+});
+
+describe('registrationKeys（N-15）', () => {
+  it('空白で区切った語ごとに登録する', () => {
+    expect([...registrationKeys('ASUS ZenPad 3S 10')]).toEqual(expect.arrayContaining(['as', 'ze', '3s', '10']));
+  });
+  it('数字の連なりの開始位置も登録する（型番の途中から引ける）', () => {
+    expect([...registrationKeys('MT8176')]).toEqual(expect.arrayContaining(['mt', '81']));
+    expect([...registrationKeys('Z581KL')]).toEqual(expect.arrayContaining(['z5', '58']));
+  });
+  it('先頭が数字なら重複登録しない', () => {
+    expect([...registrationKeys('8176')]).toEqual(['81']);
   });
 });

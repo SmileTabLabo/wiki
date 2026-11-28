@@ -1,0 +1,37 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { loadPages, reverseLinks, type PageEntry } from '../../lib/content';
+import { getGraph } from '../../lib/graph';
+import { pageUrl } from '../../lib/url.js';
+import { cleanText } from '../../lib/slug.js';
+import { esc } from '../../lib/md/context';
+import { shouldRender } from '../../lib/renderlist';
+
+export function getStaticPaths() {
+  const g = getGraph();
+  return loadPages()
+    .filter((p) => (g.inRel.get(p.slug)?.length ?? 0) > 0)
+    .filter((p) => shouldRender(`backlinks:${p.slug}`))
+    .map((p) => ({ params: { slug: p.slug }, props: { page: p } }));
+}
+
+interface Props { page: PageEntry }
+const { page } = Astro.props;
+const name = cleanText(String(page.data.name ?? page.slug));
+const rev = reverseLinks(page.slug, { directLimit: Number.POSITIVE_INFINITY, indirectLimit: 1000 });
+const directItems = rev.direct
+  .map((p) => `<li><a href="${pageUrl(p.slug)}">${esc(cleanText(String(p.data.name ?? p.slug)))}</a></li>`)
+  .join('');
+const indirectItems = rev.indirect
+  .map((r) => `<li><a href="${pageUrl(r.page.slug)}">${esc(cleanText(String(r.page.data.name ?? r.page.slug)))}</a>（<a href="${pageUrl(r.via.slug)}">${esc(cleanText(String(r.via.data.name ?? r.via.slug)))}</a> 経由）</li>`)
+  .join('');
+const assembled =
+  `<h2>このページを関連に持つページ（${rev.directTotal}件）</h2><ul>${directItems}</ul>` +
+  (rev.indirect.length ? `<h2>2段辿り</h2><ul>${indirectItems}</ul>` : '');
+---
+
+<BaseLayout title={`${name} の参照元`} slug={page.slug} collection={page.collection}>
+  <h1>{name}</h1>
+  <p><a href={pageUrl(page.slug)}>← {name}</a></p>
+  <Fragment set:html={assembled} />
+</BaseLayout>

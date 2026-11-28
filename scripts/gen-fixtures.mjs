@@ -2,11 +2,15 @@
  * 計測用フィクスチャ生成（W-25）。
  * 決定的（シード付き）な合成コンテンツを作る。
  *
- *   node scripts/gen-fixtures.mjs --pages 1000 --images 100 --out <dir>
+ *   node scripts/gen-fixtures.mjs --pages 1000 --images 100 --commits 10000 --out <dir>
  *
- * 出力: <dir>/content/**、<dir>/media-manifest.json（画像参照の解決用）
+ * 出力: <dir>/content/**、<dir>/data/redirects.yaml、<dir>/media-manifest.json
+ * --commits C（>0）では <dir> を git リポジトリにし、C 件のコミット履歴を
+ * git fast-import で作る（最近の更新の処理量も計測対象になる、N-2）。
+ * 履歴の最終状態に作業ツリーをそろえるため、最後に reset --hard する。
  */
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -17,6 +21,7 @@ const val = (name, def) => {
 };
 const PAGES = Number(val('--pages', 1000));
 const IMAGES = Number(val('--images', 0));
+const COMMITS = Number(val('--commits', 0));
 const OUT = path.resolve(process.cwd(), val('--out', '.fixtures'));
 
 // 決定的乱数（LCG）
@@ -29,9 +34,11 @@ const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
-function main() {
+const AUTHOR = 'yuma shimizu <46545607+mouseos@users.noreply.github.com>';
+const BASE_TS = 1764000000; // 2025-11-25 頃
+
+function makeContent() {
   const content = path.join(OUT, 'content');
-  fs.rmSync(OUT, { recursive: true, force: true });
   for (const col of ['device', 'component', 'category', 'project', 'technique', 'maker', 'series']) {
     fs.mkdirSync(path.join(content, col), { recursive: true });
   }
@@ -60,6 +67,7 @@ function main() {
   const mediaByHash = {};
   const collections = ['device', 'component', 'project', 'technique'];
   const words = ['基板', '電源', '信号', '測定', '分解', '復旧', '解析', '配線', '電圧', '電流'];
+  const pageFiles = [];
   for (let i = 0; i < PAGES; i++) {
     const col = collections[i % collections.length];
     const slug = `${col}-${i}`;
@@ -89,17 +97,99 @@ function main() {
       `## 手順`,
       `シリアルコンソールへ接続し、ログを確認する（${i}）。`,
     ].join('\n');
+    const rel = `content/${col}/${slug}.md`;
     fs.writeFileSync(
-      path.join(content, col, `${slug}.md`),
+      path.join(OUT, rel),
       `---\nname: ${col} ${i} 型番X${i}\nmodel: X${i}\nmaker: ${maker}\ncategories: [${cat}]\n---\n${body}\n`,
     );
+    pageFiles.push(rel);
   }
+
+  fs.mkdirSync(path.join(OUT, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(OUT, 'data', 'redirects.yaml'), '# 転送表（フィクスチャ）\n');
 
   fs.writeFileSync(
     path.join(OUT, 'media-manifest.json'),
     JSON.stringify({ version: 1, repos: {}, byHash: mediaByHash }),
   );
-  console.log(`[fixtures] ページ ${PAGES + catCount + 10} 件、画像 ${IMAGES} 件 -> ${OUT}`);
+  return { pageFiles, total: PAGES + catCount + 10 };
+}
+
+/** fast-import のストリームを組み立てて流し込む */
+function makeHistory(pageFiles) {
+  const init = spawnSync('git', ['init', '-q', '-b', 'master', '.'], { cwd: OUT, encoding: 'utf-8' });
+  if (init.status !== 0) throw new Error(`git init 失敗: ${init.stderr}`);
+
+  const chunks = [];
+  const push = (s) => chunks.push(Buffer.isBuffer(s) ? s : Buffer.from(s, 'utf-8'));
+  let mark = 0;
+  const blobMark = (content) => {
+    mark++;
+    const data = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf-8');
+    push(`blob\nmark :${mark}\ndata ${data.length}\n`);
+    push(data);
+    push('\n');
+    return mark;
+  };
+  const commit = (ts, message, changes) => {
+    mark++;
+    const m = mark;
+    // from は書かない（同じブランチへの連続コミットは fast-import がつなぐ）
+    push(`commit refs/heads/master\nmark :${m}\nauthor ${AUTHOR} ${ts} +0000\ncommitter ${AUTHOR} ${ts} +0000\ndata ${Buffer.byteLength(message)}\n${message}\n`);
+    for (const [mode, blob, file] of changes) {
+      push(`M ${mode} :${blob} ${file}\n`);
+    }
+    push('\n');
+    return m;
+  };
+
+  // 初回コミット: 全ファイル
+  const initial = [];
+  const allFiles = [...pageFiles, 'data/redirects.yaml'];
+  const walk = (dir, base) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p, base);
+      else if (!allFiles.includes(path.relative(base, p).split(path.sep).join('/'))) {
+        allFiles.push(path.relative(base, p).split(path.sep).join('/'));
+      }
+    }
+  };
+  walk(path.join(OUT, 'content'), OUT);
+  for (const rel of allFiles) {
+    initial.push(['100644', blobMark(fs.readFileSync(path.join(OUT, rel))), rel]);
+  }
+  commit(BASE_TS, '初期コンテンツ\n', initial);
+
+  // 以後のコミット: ページを1件ずつ書き換える
+  const current = new Map(pageFiles.map((rel) => [rel, fs.readFileSync(path.join(OUT, rel), 'utf-8')]));
+  for (let i = 1; i < COMMITS; i++) {
+    const rel = pageFiles[i % pageFiles.length];
+    const next = `${current.get(rel)}編集 ${i}。\n`;
+    current.set(rel, next);
+    const b = blobMark(next);
+    const trailer = i % 10 === 0 ? '\n\nCo-authored-by: Fixture Editor <editor@example.com>' : '';
+    commit(BASE_TS + i * 60, `ページを更新 ${i}${trailer}\n`, [['100644', b, rel]]);
+  }
+
+  push('done\n');
+  const stream = Buffer.concat(chunks);
+  const fi = spawnSync('git', ['fast-import', '--quiet', '--done'], {
+    cwd: OUT,
+    input: stream,
+    maxBuffer: 1024 * 1024 * 1024,
+  });
+  if (fi.status !== 0) throw new Error(`git fast-import 失敗: ${fi.stderr?.toString().slice(0, 500)}`);
+  const reset = spawnSync('git', ['reset', '--quiet', '--hard', 'HEAD'], { cwd: OUT, encoding: 'utf-8' });
+  if (reset.status !== 0) throw new Error(`git reset 失敗: ${reset.stderr}`);
+}
+
+function main() {
+  fs.rmSync(OUT, { recursive: true, force: true });
+  fs.mkdirSync(OUT, { recursive: true });
+  const { pageFiles, total } = makeContent();
+  if (COMMITS > 0) makeHistory(pageFiles);
+  console.log(`[fixtures] ページ ${total} 件、画像 ${IMAGES} 件、コミット ${COMMITS} 件 -> ${OUT}`);
 }
 
 main();

@@ -4,8 +4,10 @@
  * 形式の正本は docs/read-model.md。
  *
  * 使い方: node scripts/build-index.mjs [--dist dist] [--out out/search]
- * 全文のテキストは原則としてビルド済み HTML（dist）から取る。
- * dist が無いページは frontmatter と本文からのフォールバックで作る。
+ * 全文のテキストはビルド済み HTML（dist）の <article> の中だけから取る（N-6）。
+ * dist が無いページは frontmatter と本文（コード範囲を除く）からのフォールバックで作る。
+ * 書き出しは増分: 内容が変わったファイルだけを書き、消えたファイルは削除する（N-7）。
+ * グラフの構築は描画側と共有の graph-core.js を使う（N-22）。
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -13,11 +15,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadContent, parseYamlText } from '../src/lib/load.js';
 import { resolveRedirects } from '../src/lib/redirects.js';
-import { normalizeText, shardKey } from '../src/lib/normalize.js';
+import { normalizeText, shardKey, registrationKeys } from '../src/lib/normalize.js';
 import { termFrequencies } from '../src/lib/tokenize.js';
 import { fnv1a, planShardCount, shardOf } from '../src/lib/search-core.js';
-import { RELATION_FIELDS } from '../src/lib/relation-fields.js';
+import { buildGraphModel, stripCodeSegments } from '../src/lib/graph-core.js';
 import { searchHeaders } from './deploy/headers.mjs';
+
+process.env.STL_BUILD = '1';
 
 const args = process.argv.slice(2);
 function argVal(name, def) {
@@ -28,6 +32,8 @@ const ROOT = process.cwd();
 const DIST = path.resolve(ROOT, argVal('--dist', 'dist'));
 const OUT = path.resolve(ROOT, argVal('--out', 'out/search'));
 const CONTENT_DIR = process.env.CONTENT_DIR ? path.resolve(ROOT, process.env.CONTENT_DIR) : path.join(ROOT, 'content');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(ROOT, process.env.DATA_DIR) : path.join(ROOT, 'data');
+const CACHE_DIR = path.resolve(ROOT, process.env.STL_CACHE_DIR ?? '.cache');
 
 const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
@@ -54,13 +60,30 @@ function htmlToText(html) {
     .trim();
 }
 
-const WIKILINK_RE = /\[\[([^\[\]|\n]{1,64})(?:\|[^\[\]\n]*)?\]\]/g;
-const CATEGORY_COLLECTIONS = new Set(['category', 'series', 'maker']);
+/** ページ本文の HTML だけを取り出す（ヘッダ・メニュー・目次は索引に入れない、N-6） */
+function articleText(html) {
+  const m = /<article\b[^>]*>([\s\S]*?)<\/article>/.exec(html);
+  let body = m ? m[1] : html;
+  if (!m) {
+    body = body
+      .replace(/<header\b[\s\S]*?<\/header>/gi, ' ')
+      .replace(/<nav\b[\s\S]*?<\/nav>/gi, ' ')
+      .replace(/<footer\b[\s\S]*?<\/footer>/gi, ' ')
+      .replace(/<aside\b[\s\S]*?<\/aside>/gi, ' ');
+  }
+  return htmlToText(body);
+}
 
 function main() {
   const pages = loadContent(CONTENT_DIR);
   const real = pages.filter((p) => !p.virtual);
-  const bySlug = new Map(pages.map((p) => [p.slug, p]));
+  let redirectsRaw = {};
+  try {
+    redirectsRaw = parseYamlText(fs.readFileSync(path.join(DATA_DIR, 'redirects.yaml'), 'utf-8'), 'data/redirects.yaml') ?? {};
+  } catch {
+    redirectsRaw = {};
+  }
+  const g = buildGraphModel(pages, redirectsRaw);
 
   // git 情報（HEAD と blob oid）
   const head = gitText(['rev-parse', 'HEAD']).trim();
@@ -77,6 +100,7 @@ function main() {
   const sShards = new Map();
   for (const p of real) {
     const d = p.data;
+    const catNames = asList(d.categories).map((c) => g.nameOf(String(c)) ?? String(c));
     const entry = [
       p.slug,
       String(d.name ?? p.slug),
@@ -85,11 +109,11 @@ function main() {
       asList(d.marking).map(String),
       asList(d.categories).map(String),
       p.collection,
+      catNames,
     ];
     const keys = new Set();
-    for (const v of [entry[1], entry[2], ...entry[3], ...entry[4]]) {
-      const n = normalizeText(v);
-      if (n) keys.add(shardKey(n));
+    for (const v of [entry[1], entry[2], ...entry[3], ...entry[4], ...catNames]) {
+      for (const k of registrationKeys(v)) keys.add(k);
     }
     for (const k of keys) {
       if (!sShards.has(k)) sShards.set(k, new Map());
@@ -127,41 +151,27 @@ function main() {
   }
   for (const [rel, arr] of idxShards) put(rel, arr);
 
-  // ---- catgraph.json ----
-  const catChildren = new Map();
-  const catParents = new Map();
-  const directMembers = new Map();
-  const pushTo = (map, k, v) => {
-    if (!map.has(k)) map.set(k, []);
-    map.get(k).push(v);
-  };
-  for (const p of pages) {
-    if (CATEGORY_COLLECTIONS.has(p.collection) || p.virtual) {
-      const parents = asList(p.data.parents).map(String).filter((s) => s !== p.slug);
-      if (parents.length) catParents.set(p.slug, [...new Set(parents)]);
-      for (const par of new Set(parents)) pushTo(catChildren, par, p.slug);
-    }
-    for (const c of new Set(asList(p.data.categories).map(String))) {
-      if (c !== p.slug) pushTo(directMembers, c, p.slug);
-    }
-  }
+  // ---- catgraph.json（共有グラフから） ----
   const categories = {};
   for (const p of pages) {
-    if (CATEGORY_COLLECTIONS.has(p.collection) || p.virtual) {
+    if (g.isCategory(p.slug)) {
       categories[p.slug] = {
         name: String(p.data.name ?? p.slug),
         collection: p.collection,
-        parents: catParents.get(p.slug) ?? [],
-        children: catChildren.get(p.slug) ?? [],
+        parents: g.catParents.get(p.slug) ?? [],
+        children: g.catChildren.get(p.slug) ?? [],
       };
     }
   }
   put('catgraph.json', {
     categories,
-    directMembers: Object.fromEntries([...directMembers].map(([k, v]) => [k, [...new Set(v)]])),
+    directMembers: Object.fromEntries(
+      [...g.directMembers].map(([k, v]) => [k, [...new Set(v.map((p) => p.slug))]]),
+    ),
   });
 
-  // ---- backlinks/ ----
+  // ---- backlinks/（関連＋本文リンク。リンクは描画時に集めたものと等価な
+  // コード範囲を除いた抽出で得る、N-20） ----
   const back = new Map();
   const addBack = (target, from) => {
     if (target === from) return;
@@ -169,17 +179,8 @@ function main() {
     back.get(target).add(from);
   };
   for (const p of real) {
-    for (const f of RELATION_FIELDS) {
-      for (const v of asList(p.data[f])) {
-        if (typeof v === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v)) addBack(v, p.slug);
-      }
-    }
-    for (const r of asList(p.data.relations)) {
-      if (r && typeof r === 'object' && typeof r.target === 'string') addBack(r.target, p.slug);
-    }
-    const re = new RegExp(WIKILINK_RE.source, 'g');
-    let m;
-    while ((m = re.exec(p.body ?? '')) !== null) addBack(m[1].trim(), p.slug);
+    for (const r of g.outRel.get(p.slug) ?? []) addBack(r.target, p.slug);
+    for (const t of g.outLinks.get(p.slug) ?? []) addBack(t, p.slug);
   }
   const backShards = new Map();
   for (const [target, froms] of back) {
@@ -190,12 +191,6 @@ function main() {
   for (const [k, obj] of backShards) put(`backlinks/${k}.json`, obj);
 
   // ---- redirects/ ----
-  let redirectsRaw = {};
-  try {
-    redirectsRaw = parseYamlText(fs.readFileSync(path.join(process.env.DATA_DIR ? path.resolve(ROOT, process.env.DATA_DIR) : path.join(ROOT, 'data'), 'redirects.yaml'), 'utf-8'), 'data/redirects.yaml') ?? {};
-  } catch {
-    redirectsRaw = {};
-  }
   const { resolved, errors } = resolveRedirects(new Set(pages.map((p) => p.slug)), redirectsRaw);
   if (errors.length) throw new Error(`転送表の検証に失敗:\n${errors.join('\n')}`);
   const redShards = new Map();
@@ -212,20 +207,20 @@ function main() {
     let text = '';
     const htmlFile = path.join(DIST, p.slug, 'index.html');
     if (fs.existsSync(htmlFile)) {
-      text = htmlToText(fs.readFileSync(htmlFile, 'utf-8'));
+      text = articleText(fs.readFileSync(htmlFile, 'utf-8'));
     } else {
       const scalars = Object.values(p.data)
         .flatMap((v) => asList(v))
         .filter((v) => typeof v === 'string' || typeof v === 'number')
         .map(String)
         .join(' ');
-      text = `${String(p.data.name ?? p.slug)} ${scalars} ${p.body ?? ''}`;
+      text = `${String(p.data.name ?? p.slug)} ${scalars} ${stripCodeSegments(p.body ?? '')}`;
     }
     docs.push({ slug: p.slug, title: String(p.data.name ?? p.slug), text });
   }
   const inverted = new Map(); // term -> Map slug -> tf
-  // 文書ごとの tf はテキストのハッシュでキャッシュする（W-20 の増分化）
-  const tokenCacheDir = path.join(ROOT, '.cache/tokens');
+  // 文書ごとの tf はテキストのハッシュでキャッシュする（W-18 の増分化）
+  const tokenCacheDir = path.join(CACHE_DIR, 'tokens');
   for (const doc of docs) {
     const key = sha256(doc.text).slice(0, 16);
     const cachePath = path.join(tokenCacheDir, `${doc.slug}.json`);
@@ -251,18 +246,15 @@ function main() {
     }
   }
   let totalBytes = 0;
-  const termJson = new Map();
   for (const [term, postings] of inverted) {
-    const s = JSON.stringify(Object.fromEntries(postings));
-    termJson.set(term, s);
-    totalBytes += term.length * 2 + s.length;
+    totalBytes += term.length * 2 + JSON.stringify(Object.fromEntries(postings)).length;
   }
   const termShards = planShardCount(totalBytes);
   const tShards = new Map();
-  for (const [term, s] of termJson) {
+  for (const [term, postings] of inverted) {
     const n = shardOf(term, termShards);
     if (!tShards.has(n)) tShards.set(n, {});
-    tShards.get(n)[term] = JSON.parse(s);
+    tShards.get(n)[term] = Object.fromEntries(postings);
   }
   for (const [n, obj] of tShards) put(`t/${n}.json`, obj);
 
@@ -276,7 +268,7 @@ function main() {
   }
   for (const [n, obj] of dShards) put(`d/${n}.json`, obj);
 
-  // ---- manifest と書き出し ----
+  // ---- manifest ----
   const fileHashes = {};
   for (const [rel, content] of files) fileHashes[rel] = sha256(content);
   const hash = sha256(
@@ -295,16 +287,45 @@ function main() {
   files.set('manifest.json', JSON.stringify(manifest));
   files.set('_headers', searchHeaders());
 
-  fs.rmSync(OUT, { recursive: true, force: true });
+  // ---- 増分書き出し: 変わったファイルだけ書き、消えたファイルは消す（N-7） ----
   let maxSize = 0;
+  let written = 0;
+  let skipped = 0;
+  const existing = new Set();
+  const walkExisting = (dir, base) => {
+    if (!fs.existsSync(dir)) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walkExisting(p, base);
+      else existing.add(path.relative(base, p).split(path.sep).join('/'));
+    }
+  };
+  walkExisting(OUT, OUT);
   for (const [rel, content] of files) {
-    const dest = path.join(OUT, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, content);
     maxSize = Math.max(maxSize, Buffer.byteLength(content));
+    const dest = path.join(OUT, rel);
+    let same = false;
+    if (existing.has(rel)) {
+      try {
+        same = fs.readFileSync(dest, 'utf-8') === content;
+      } catch {
+        same = false;
+      }
+    }
+    if (same) {
+      skipped++;
+    } else {
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, content);
+      written++;
+    }
+    existing.delete(rel);
+  }
+  for (const rel of existing) {
+    fs.rmSync(path.join(OUT, rel), { force: true });
   }
   console.log(
-    `[index] ${files.size} ファイルを生成（文書 ${docs.length} 件、語 ${inverted.size} 件、最大 ${Math.round(maxSize / 1024)} KB）-> ${path.relative(ROOT, OUT)}`,
+    `[index] ${files.size} ファイル（書いた ${written}、変わらず ${skipped}、消した ${existing.size}）。文書 ${docs.length} 件、語 ${inverted.size} 件、最大 ${Math.round(maxSize / 1024)} KB -> ${path.relative(ROOT, OUT)}`,
   );
   if (typeof fnv1a !== 'function') throw new Error('search-core の読み込みに失敗');
 }

@@ -22,6 +22,7 @@
     "astro": "^7.4.13",
     "dom-serializer": "^2.0.0",
     "domhandler": "^5.0.3",
+    "domutils": "^3.2.2",
     "htmlparser2": "^10.1.0",
     "marked": "^18.3.0",
     "sanitize-html": "^2.18.2",

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 // @ts-ignore JS モジュール
-import { fnv1a, planShardCount, shardOf, scoreResults } from '../src/lib/search-core.js';
+import { fnv1a, planShardCount, shardOf, scoreResults, capTerms, MAX_QUERY_TERMS } from '../src/lib/search-core.js';
 
 describe('search-core', () => {
   it('fnv1a は決定的', () => {
@@ -34,5 +34,12 @@ describe('search-core', () => {
   });
   it('空の postings は結果なし', () => {
     expect(scoreResults([{ term: 'x', postings: {} }], 10)).toEqual([]);
+  });
+  it('問い合わせの語数に上限がある（N-16）', () => {
+    const many = Array.from({ length: 100 }, (_, i) => `t${i}`);
+    const { used, truncated } = capTerms(many);
+    expect(used).toHaveLength(MAX_QUERY_TERMS);
+    expect(truncated).toBe(true);
+    expect(capTerms(['a', 'b']).truncated).toBe(false);
   });
 });

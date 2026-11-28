@@ -1,9 +1,10 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import {
-  loadPages, loadRedirects, reverseLinks, pageBySlug,
+  loadPages, loadRedirects, reverseLinks,
   asArray, type PageEntry,
 } from '../lib/content';
+import { esc } from '../lib/md/context';
 import { renderMarkdown } from '../lib/render';
 import { infoboxHtml, statusTableHtml } from '../lib/infobox';
 import { pageUpdatedStr } from '../lib/gitlog';
@@ -60,14 +61,19 @@ if (isCategory) {
   headLinks = headLinksFor({ slug: page.slug, current: 1, pages: direct.pages, kind: 'direct' });
 }
 
-const { direct: revDirect, indirect: revIndirect } = reverseLinks(page.slug);
+const rev = reverseLinks(page.slug);
+const { direct: revDirect, indirect: revIndirect } = rev;
 let reverseHtml = '';
 if (revDirect.length || revIndirect.length) {
   const items = [
-    ...revDirect.map((p) => `<li><a href="${pageUrl(p.slug)}">${cleanText(String(p.data.name ?? p.slug))}</a></li>`),
-    ...revIndirect.map((r) => `<li><a href="${pageUrl(r.page.slug)}">${cleanText(String(r.page.data.name ?? r.page.slug))}</a>（<a href="${pageUrl(r.via.slug)}">${cleanText(String(r.via.data.name ?? r.via.slug))}</a> 経由）</li>`),
+    ...revDirect.map((p) => `<li><a href="${pageUrl(p.slug)}">${esc(cleanText(String(p.data.name ?? p.slug)))}</a></li>`),
+    ...revIndirect.map((r) => `<li><a href="${pageUrl(r.page.slug)}">${esc(cleanText(String(r.page.data.name ?? r.page.slug)))}</a>（<a href="${pageUrl(r.via.slug)}">${esc(cleanText(String(r.via.data.name ?? r.via.slug)))}</a> 経由）</li>`),
   ].join('');
-  reverseHtml = `<h2 id="逆引き"${sysAttr}>このページを関連に持つページ</h2><ul>${items}</ul>`;
+  // 直接の参照元が上限を超える場合は全件一覧へ誘導する（N-14）
+  const more = rev.truncated
+    ? `<p><a href="${pageUrl(page.slug)}backlinks/">参照元の一覧（全${rev.directTotal}件）</a></p>`
+    : '';
+  reverseHtml = `<h2 id="逆引き"${sysAttr}>このページを関連に持つページ</h2><ul>${items}</ul>${more}`;
   toc.push({ depth: 2, text: 'このページを関連に持つページ', id: '逆引き' });
 }
 
@@ -80,7 +86,7 @@ const catSlugs = CATEGORY_COLLECTIONS.has(page.collection)
   : asArray(d.categories);
 const categories = catSlugs.map((c: any) => ({
   slug: String(c),
-  name: cleanText(String(pageBySlug(String(c))?.data.name ?? String(c))),
+  name: cleanText(graph.pageName(String(c)) ?? String(c)),
 }));
 const updated = pageUpdatedStr(page);
 ---

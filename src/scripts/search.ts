@@ -1,7 +1,7 @@
 // 全文検索ページ（W-18）。転置索引のシャードを取得し、
 // AND + tf-idf で並べ、DOM は textContent と <mark> 分割だけで作る。
 import { tokenize } from '../lib/tokenize.js';
-import { shardOf, scoreResults } from '../lib/search-core.js';
+import { shardOf, scoreResults, capTerms } from '../lib/search-core.js';
 
 const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
 const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
@@ -71,27 +71,34 @@ async function runSearch(q: string) {
   if (!results || !status) return;
   results.replaceChildren();
   status.textContent = '';
-  const tokens = [...new Set(tokenize(q))];
-  if (!tokens.length) {
+  const allTokens = [...new Set(tokenize(q))];
+  if (!allTokens.length) {
     status.textContent = '検索語を入力してください。';
     return;
   }
+  // 語数に上限を付け、シャードは並列に取る（N-16）
+  const { used: tokens, truncated } = capTerms(allTokens);
   const manifest = await loadManifest();
   if (!manifest) {
     status.textContent = '索引を読み込めませんでした。';
     return;
   }
-  const postingsList: { term: string; postings: Record<string, number> }[] = [];
-  for (const term of tokens) {
-    const shard = await loadJson(`t/${shardOf(term, manifest.termShards)}.json`, manifest.hash);
-    postingsList.push({ term, postings: shard?.[term] ?? {} });
-  }
+  const postingsList = await Promise.all(
+    tokens.map(async (term) => {
+      const shard = await loadJson(`t/${shardOf(term, manifest.termShards)}.json`, manifest.hash);
+      return { term, postings: (shard?.[term] ?? {}) as Record<string, number> };
+    }),
+  );
   const hits = scoreResults(postingsList, manifest.docCount).slice(0, 20);
   if (!hits.length) {
-    status.textContent = '一致するページはありません。';
+    // 漢字1文字だけの問い合わせは bigram 索引ではほぼ一致しない（N-16）
+    const singleCjk = tokens.length === 1 && tokens[0].length === 1;
+    status.textContent = singleCjk
+      ? '1文字では検索できません。2文字以上の言葉で検索してください。'
+      : '一致するページはありません。';
     return;
   }
-  status.textContent = `${hits.length} 件`;
+  status.textContent = truncated ? `${hits.length} 件（検索語が多いため先頭の一部で検索しました）` : `${hits.length} 件`;
   const docShardsNeeded = new Map<number, string[]>();
   for (const h of hits) {
     const n = shardOf(h.slug, manifest.docShards);
@@ -99,10 +106,12 @@ async function runSearch(q: string) {
     docShardsNeeded.get(n)!.push(h.slug);
   }
   const docs = new Map<string, [string, string]>();
-  for (const [n] of docShardsNeeded) {
-    const shard = await loadJson(`d/${n}.json`, manifest.hash);
-    if (shard) for (const [slug, v] of Object.entries(shard)) docs.set(slug, v as [string, string]);
-  }
+  await Promise.all(
+    [...docShardsNeeded.keys()].map(async (n) => {
+      const shard = await loadJson(`d/${n}.json`, manifest.hash);
+      if (shard) for (const [slug, v] of Object.entries(shard)) docs.set(slug, v as [string, string]);
+    }),
+  );
   for (const h of hits) {
     const doc = docs.get(h.slug);
     const article = document.createElement('article');

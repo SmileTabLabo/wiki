@@ -81,6 +81,37 @@ async function s3(cfg, method, key, body, extraHeaders = {}) {
   return res;
 }
 
+/** XML の実体参照を戻す */
+export function unescapeXml(s) {
+  return String(s)
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+/**
+ * ListObjectsV2 の応答を解析する（N-19）。要素の順序には依存せず、
+ * <Contents> ごとに <Key> と <ETag> を取る。ETag の引用符は外す。
+ * 戻り値: { keys: Map<key, etag(md5)>, truncated, nextToken }
+ */
+export function parseListXml(xml) {
+  const keys = new Map();
+  for (const block of String(xml).matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+    const inner = block[1];
+    const key = /<Key>([\s\S]*?)<\/Key>/.exec(inner);
+    const etag = /<ETag>([\s\S]*?)<\/ETag>/.exec(inner);
+    if (!key || !etag) continue;
+    keys.set(unescapeXml(key[1]), unescapeXml(etag[1]).replace(/^"|"$/g, ''));
+  }
+  const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
+  const next = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
+  return { keys, truncated, nextToken: next ? unescapeXml(next[1]) : null };
+}
+
 async function listKeys(cfg) {
   const keys = new Map();
   let token = '';
@@ -96,14 +127,10 @@ async function listKeys(cfg) {
     });
     const res = await fetch(url, { headers });
     if (!res.ok) throw new Error(`R2 一覧失敗: ${res.status}`);
-    const xml = await res.text();
-    for (const m of xml.matchAll(/<Contents><Key>([^<]+)<\/Key><ETag>&quot;([0-9a-f]+)&quot;<\/ETag>/g)) {
-      keys.set(decodeURIComponent(m[1]), m[2]);
-    }
-    const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
-    const next = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml);
-    if (!truncated || !next) break;
-    token = next[1];
+    const parsed = parseListXml(await res.text());
+    for (const [k, v] of parsed.keys) keys.set(k, v);
+    if (!parsed.truncated || !parsed.nextToken) break;
+    token = parsed.nextToken;
   }
   return keys;
 }

@@ -103,6 +103,39 @@ describe('renderMarkdown', () => {
     expect(html).toContain('資料B');
   });
 
+  it('出典の <llm/> や <LLM > も LLM ラベルになる（N-21）', () => {
+    const { html } = render(':::sources\n- 資料A <llm/>\n- 資料B <LLM >\n- 資料C\n:::');
+    expect(html.match(/llm-label/g)).toHaveLength(2);
+    expect(html).not.toContain('&lt;llm');
+  });
+
+  it('ディレクティブ内のコードフェンスの ::: では閉じない（N-12）', () => {
+    const { html } = render(':::note\n```\n:::\n```\n本文\n:::\n\n外側');
+    expect(html).toContain('directive-note');
+    expect(html).toContain('外側');
+    expect(html).toContain('本文');
+  });
+
+  it('見出しの結合文字は id に残る（NS-9）', () => {
+    // カ + 結合文字の濁点（U+3099）で書いた見出し
+    const { toc } = render('## \u30ab\u3099\u30a4\u30c9\n\n本文');
+    expect(toc[0].id).toContain('\u3099');
+  });
+
+  it('1MB 級の最悪ケースでも線形に終わる（N-12）', () => {
+    // 見出しに [ が1万個
+    const bracketHeading = `## ${'['.repeat(10000)}\n\n本文`;
+    let start = Date.now();
+    render(bracketHeading);
+    expect(Date.now() - start).toBeLessThan(3000);
+    // ディレクティブ500個・各2KB
+    const many = Array.from({ length: 500 }, (_, i) => `:::note\n${'x'.repeat(2000)}\n:::`).join('\n\n');
+    start = Date.now();
+    const { html } = render(many);
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(html.match(/directive-note/g)).toHaveLength(500);
+  }, 30000);
+
   it('最悪ケースの入力が速く終わる', () => {
     const md = `${'[[[['.repeat(2000)}\n${'<<<<'.repeat(2000)}\n${':::verify{x}\n'.repeat(400)}`;
     const start = Date.now();

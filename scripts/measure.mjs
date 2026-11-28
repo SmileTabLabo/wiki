@@ -1,13 +1,21 @@
 /**
- * 規模計測（W-25）。合成コンテンツで全ビルドと差分ビルドの時間と
- * ファイル数を測り、制限の80%警告を出す。
+ * 規模計測（W-25）。合成コンテンツ（git 履歴つき）で次を測る:
+ * - 全ビルドと差分ビルド（1ページの変更、カテゴリの名称変更）の時間
+ * - 配信先ごとのファイル数と総量（本体 dist / 検索 out/search）
+ * - 最大のページのサイズ（全体とカテゴリページ）
+ * - 検索1回あたりの転送量（構造化候補と全文検索、それぞれ代表クエリ）
+ * - メディアの件数
+ * 本体のファイル数が上限（既定 20,000）の80%を超えたら警告する。
  *
- *   node scripts/measure.mjs [--scales 1000,10000] [--report measurements-report.md]
+ *   node scripts/measure.mjs [--scales 1000,10000] [--commits-ratio 10] [--report measurements-report.md]
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { tokenize } from '../src/lib/tokenize.js';
+import { shardOf, scoreResults } from '../src/lib/search-core.js';
+import { normalizeText, registrationKeys } from '../src/lib/normalize.js';
 
 const args = process.argv.slice(2);
 const val = (name, def) => {
@@ -15,21 +23,34 @@ const val = (name, def) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : def;
 };
 const SCALES = val('--scales', '1000').split(',').map(Number);
+const COMMITS_RATIO = Number(val('--commits-ratio', 10));
 const REPORT = val('--report', '');
 const FILE_LIMIT = Number(process.env.FILE_LIMIT ?? 20000);
 const ROOT = process.cwd();
 
-function countFiles(dir) {
-  let n = 0;
+function dirStats(dir) {
+  let files = 0;
+  let bytes = 0;
+  let maxHtml = 0;
+  let maxCategoryHtml = 0;
   const walk = (d) => {
     if (!fs.existsSync(d)) return;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.isDirectory()) walk(path.join(d, e.name));
-      else n++;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else {
+        files++;
+        const size = fs.statSync(p).size;
+        bytes += size;
+        if (e.name === 'index.html') {
+          maxHtml = Math.max(maxHtml, size);
+          if (path.relative(dir, p).startsWith('cat-')) maxCategoryHtml = Math.max(maxCategoryHtml, size);
+        }
+      }
     }
   };
   walk(dir);
-  return n;
+  return { files, bytes, maxHtml, maxCategoryHtml };
 }
 
 function runTimed(cmdArgs, env) {
@@ -38,48 +59,107 @@ function runTimed(cmdArgs, env) {
   return Date.now() - t;
 }
 
+const fileSize = (p) => (fs.existsSync(p) ? fs.statSync(p).size : 0);
+
+/** 検索1回の転送量を、生成済みの索引ファイルの実サイズから見積もる */
+function searchTransfer(searchDir) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(searchDir, 'manifest.json'), 'utf-8'));
+  const manifestBytes = fileSize(path.join(searchDir, 'manifest.json'));
+  // 構造化候補: 代表クエリ「X100 型番」で引く s/ シャード
+  const suggestKeys = new Set();
+  for (const k of registrationKeys('X100')) suggestKeys.add(k);
+  let suggest = manifestBytes;
+  for (const k of suggestKeys) suggest += fileSize(path.join(searchDir, 's', `${k}.json`));
+  // 全文検索: 代表クエリ「シリアルコンソール」の t/ シャード＋上位20件の d/ シャード
+  const tokens = [...new Set(tokenize('シリアルコンソール'))];
+  let full = manifestBytes;
+  const postingsList = [];
+  const shardNums = new Set();
+  for (const term of tokens) {
+    const n = shardOf(term, manifest.termShards);
+    if (!shardNums.has(n)) {
+      shardNums.add(n);
+      full += fileSize(path.join(searchDir, 't', `${n}.json`));
+    }
+    const shard = JSON.parse(fs.readFileSync(path.join(searchDir, 't', `${n}.json`), 'utf-8'));
+    postingsList.push({ term, postings: shard[term] ?? {} });
+  }
+  const hits = scoreResults(postingsList, manifest.docCount).slice(0, 20);
+  const docShards = new Set(hits.map((h) => shardOf(h.slug, manifest.docShards)));
+  for (const n of docShards) full += fileSize(path.join(searchDir, 'd', `${n}.json`));
+  return { suggest, full, hits: hits.length };
+}
+
 const rows = [];
 for (const scale of SCALES) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `stl-measure-${scale}-`));
   const fx = path.join(tmp, 'fixtures');
-  execFileSync(process.execPath, ['scripts/gen-fixtures.mjs', '--pages', String(scale), '--images', String(Math.floor(scale / 10)), '--out', fx], {
-    cwd: ROOT,
-    stdio: 'pipe',
-  });
-  const dataDir = path.join(tmp, 'data');
-  fs.mkdirSync(dataDir, { recursive: true });
+  const commits = scale * COMMITS_RATIO;
+  execFileSync(
+    process.execPath,
+    ['scripts/gen-fixtures.mjs', '--pages', String(scale), '--images', String(Math.floor(scale / 10)), '--commits', String(commits), '--out', fx],
+    { cwd: ROOT, stdio: 'pipe' },
+  );
   const env = {
     ...process.env,
     CONTENT_DIR: path.join(fx, 'content'),
-    DATA_DIR: dataDir,
+    DATA_DIR: path.join(fx, 'data'),
     STL_DIST_DIR: path.join(tmp, 'dist'),
     STL_CACHE_DIR: path.join(tmp, 'cache'),
     STL_SEARCH_OUT: path.join(tmp, 'search'),
     STL_MEDIA_MANIFEST: path.join(fx, 'media-manifest.json'),
   };
   const fullMs = runTimed(['scripts/build.mjs', '--skip-media'], env);
-  const distFiles = countFiles(path.join(tmp, 'dist'));
-  const searchFiles = countFiles(path.join(tmp, 'search'));
-  // 1ページ書き換えて差分ビルド
+  const dist = dirStats(path.join(tmp, 'dist'));
+  const search = dirStats(path.join(tmp, 'search'));
+  const transfer = searchTransfer(path.join(tmp, 'search'));
+  // 差分1: 1ページの本文変更
   const onePage = path.join(fx, 'content/device/device-0.md');
   fs.appendFileSync(onePage, '\n追記。\n');
   const diffMs = runTimed(['scripts/build.mjs', '--skip-media'], env);
-  const warn = distFiles > FILE_LIMIT * 0.8 ? ` ⚠ 上限の80%超過` : '';
-  rows.push({ scale, fullMs, diffMs, distFiles, searchFiles, warn });
+  // 差分2: カテゴリの名称変更（所属ページ全部の指紋に効く）
+  const catFile = path.join(fx, 'content/category/cat-0.md');
+  fs.writeFileSync(catFile, fs.readFileSync(catFile, 'utf-8').replace('カテゴリ0', 'カテゴリ0改'));
+  const catMs = runTimed(['scripts/build.mjs', '--skip-media'], env);
+  const mediaCount = Math.floor(scale / 10);
+  const warn = dist.files > FILE_LIMIT * 0.8 ? ' ⚠ 上限の80%超過' : '';
+  const pagesTotal = scale + Math.min(50, Math.max(5, Math.floor(scale / 20))) + 10;
+  const row = {
+    scale,
+    commits,
+    pagesTotal,
+    fullMs,
+    diffMs,
+    catMs,
+    distFiles: dist.files,
+    distBytes: dist.bytes,
+    searchFiles: search.files,
+    searchBytes: search.bytes,
+    maxHtml: dist.maxHtml,
+    maxCategoryHtml: dist.maxCategoryHtml,
+    suggestBytes: transfer.suggest,
+    fulltextBytes: transfer.full,
+    mediaCount,
+    warn,
+  };
+  rows.push(row);
   console.log(
-    `[measure] ${scale} ページ: 全ビルド ${(fullMs / 1000).toFixed(1)}s、差分 ${(diffMs / 1000).toFixed(1)}s、dist ${distFiles} ファイル、検索 ${searchFiles} ファイル${warn}`,
+    `[measure] ${scale} ページ（コミット ${commits}）: 全ビルド ${(fullMs / 1000).toFixed(1)}s、差分1ページ ${(diffMs / 1000).toFixed(1)}s、差分カテゴリ名 ${(catMs / 1000).toFixed(1)}s、dist ${dist.files} ファイル/${(dist.bytes / 1024 / 1024).toFixed(1)}MB、検索 ${search.files} ファイル/${(search.bytes / 1024 / 1024).toFixed(1)}MB、最大ページ ${(dist.maxHtml / 1024).toFixed(1)}KB、検索転送 候補 ${(transfer.suggest / 1024).toFixed(1)}KB / 全文 ${(transfer.full / 1024).toFixed(1)}KB${warn}`,
   );
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 if (REPORT) {
+  const kb = (n) => `${(n / 1024).toFixed(1)}KB`;
+  const mb = (n) => `${(n / 1024 / 1024).toFixed(1)}MB`;
   const lines = [
     `# 計測結果（${new Date().toISOString()}）`,
     '',
-    '| ページ数 | 全ビルド | 差分（1ページ変更） | dist ファイル数 | 検索ファイル数 |',
-    '|---:|---:|---:|---:|---:|',
+    '| ページ数 | コミット数 | 全ビルド | 差分（1ページ変更） | 差分（カテゴリ名称変更） | dist ファイル数 | dist 総量 | 検索ファイル数 | 検索総量 | 最大ページ | 最大カテゴリページ | 検索転送（候補） | 検索転送（全文） | メディア件数 |',
+    '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
     ...rows.map(
-      (r) => `| ${r.scale} | ${(r.fullMs / 1000).toFixed(1)}s | ${(r.diffMs / 1000).toFixed(1)}s | ${r.distFiles} | ${r.searchFiles} |`,
+      (r) =>
+        `| ${r.pagesTotal} | ${r.commits} | ${(r.fullMs / 1000).toFixed(1)}s | ${(r.diffMs / 1000).toFixed(1)}s | ${(r.catMs / 1000).toFixed(1)}s | ${r.distFiles} | ${mb(r.distBytes)} | ${r.searchFiles} | ${mb(r.searchBytes)} | ${kb(r.maxHtml)} | ${kb(r.maxCategoryHtml)} | ${kb(r.suggestBytes)} | ${kb(r.fulltextBytes)} | ${r.mediaCount} |`,
     ),
     '',
   ];

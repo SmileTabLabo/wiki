@@ -13,3 +13,23 @@ export function normalizeText(s) {
 export function shardKey(normalized) {
   return normalized.slice(0, 2);
 }
+
+/**
+ * 構造化候補の登録キー（N-15）。値ごとに、空白で区切った語の先頭2文字と、
+ * 英数字の語の中で数字の連なりが始まる位置の2文字を登録する。
+ * 例: "ASUS ZenPad" → {as, ze}、"MT8176" → {mt, 81}、"Z581KL" → {z5, 58}
+ */
+export function registrationKeys(value) {
+  const keys = new Set();
+  for (const word of String(value ?? '').split(/\s+/)) {
+    const n = normalizeText(word);
+    if (!n) continue;
+    keys.add(shardKey(n));
+    const re = /\d+/g;
+    let m;
+    while ((m = re.exec(n)) !== null) {
+      if (m.index > 0) keys.add(shardKey(n.slice(m.index)));
+    }
+  }
+  return keys;
+}

@@ -5,11 +5,13 @@ import { siteConfig } from '../../site.config.mjs';
  * 本体サイト用と検索プロジェクト用をここで一元管理する。
  */
 
-function csp() {
+export function csp() {
+  // 画像の配信元は組織のパスまで絞る（N-10、計画 W-24）
+  const org = String(siteConfig.GITHUB_REPO).split('/')[0];
   const imgSrc = [
     "'self'",
-    'https://cdn.jsdelivr.net',
-    'https://raw.githubusercontent.com',
+    `https://cdn.jsdelivr.net/gh/${org}/`,
+    `https://raw.githubusercontent.com/${org}/`,
   ];
   if (siteConfig.R2_PUBLIC_BASE) {
     try {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildGraph } from '../src/lib/graph';
+import { buildGraph, extractWikiLinkTargets } from '../src/lib/graph';
 import type { PageEntry } from '../src/lib/content';
 
 function page(slug: string, collection: string, data: Record<string, any> = {}, body = ''): PageEntry {
@@ -60,6 +60,18 @@ describe('buildGraph', () => {
     ];
     const g = buildGraph(pages);
     expect(g.outRel.get('mt')).toEqual([{ field: 'manufacturer', target: 'mediatek' }]);
+  });
+
+  it('コードブロック内の [[ ]] はリンクに数えない（N-20）', () => {
+    const pages = [
+      page('a', 'device', {}, '本文 [[b]]\n\n```sh\n[[ -f x ]] && echo ok\n```\n\n`[[c]]` はコード'),
+      page('b', 'device'),
+      page('c', 'device'),
+    ];
+    const g = buildGraph(pages);
+    expect(g.outLinks.get('a')).toEqual(['b']);
+    expect(g.inLinks.get('c')).toBeUndefined();
+    expect(extractWikiLinkTargets('~~~\n[[x]]\n~~~\n[[y]]')).toEqual(['y']);
   });
 
   it('10,000ページでもグラフ構築が速い', () => {

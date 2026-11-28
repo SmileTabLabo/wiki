@@ -2,9 +2,10 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { recentPage } from '../lib/gitlog';
 import { recentListHtml, recentNavHtml } from '../lib/recentlist';
+import { stripSysMarks } from '../lib/sysmark';
 
 const { rows, totalPages } = recentPage(1);
-const html = recentListHtml(rows) + recentNavHtml(1, totalPages);
+const html = stripSysMarks(recentListHtml(rows) + recentNavHtml(1, totalPages));
 ---
 <BaseLayout title="最近の更新">
   <h1>最近の更新</h1>

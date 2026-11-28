@@ -1,9 +1,12 @@
 /**
  * メディア台帳の生成（W-14）。
  * メディアリポジトリ（wiki-media-<16進1桁>）を走査し、.cache/media.json を作る。
- * 取得元: 環境変数 MEDIA_REPOS_DIR があればその配下のローカルリポジトリ、
- * なければ GitHub から clone / fetch する。
- * 各ファイルの初出コミット（jsDelivr の @commit 用）とサイズを記録する。
+ * 取得は `git clone --filter=blob:none --no-checkout`（作業ツリーを持たない、N-8）。
+ * サイズは GitHub API の git/trees（1リポジトリ1回）から得て、
+ * 使えない場合は `git ls-tree -l` に落とす。
+ * 取得元: 環境変数 MEDIA_REPOS_DIR があればその配下のローカルリポジトリ。
+ * リポジトリ自体が無い（U-1 未実施）のは失敗ではないが、存在するリポジトリの
+ * 走査に失敗した場合は、CI では終了コード 1 で失敗させる（B-11）。
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,59 +14,88 @@ import path from 'node:path';
 import { siteConfig } from '../site.config.mjs';
 
 const ROOT = process.cwd();
-const CACHE_FILE = path.join(ROOT, '.cache/media.json');
-const CLONE_DIR = path.join(ROOT, '.cache/media-repos');
+const CACHE_DIR = path.resolve(ROOT, process.env.STL_CACHE_DIR ?? '.cache');
+const CACHE_FILE = path.join(CACHE_DIR, 'media.json');
+const CLONE_DIR = path.join(CACHE_DIR, 'media-repos');
 const DIGITS = '0123456789abcdef'.split('');
 const PATH_RE = /^([0-9a-f]{2})\/([0-9a-f]{64})\.([a-z0-9]{2,5})$/;
+const IS_CI = !!process.env.CI;
 
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 });
 }
 
+/** リポジトリを用意し { dir, head } を返す。リポジトリが無ければ null */
 function repoDir(digit, full) {
   const local = process.env.MEDIA_REPOS_DIR;
-  if (local) return path.join(local, `wiki-media-${digit}`);
+  if (local) {
+    const dir = path.join(local, `wiki-media-${digit}`);
+    if (!fs.existsSync(path.join(dir, '.git'))) return null;
+    return { dir, head: git(dir, ['rev-parse', 'HEAD']).trim() };
+  }
   const dir = path.join(CLONE_DIR, digit);
   if (fs.existsSync(path.join(dir, '.git'))) {
-    try {
-      git(dir, ['fetch', '--quiet', 'origin']);
-      git(dir, ['reset', '--quiet', '--hard', 'origin/HEAD']);
-    } catch {
-      console.warn(`[media] fetch 失敗: ${full}`);
-    }
-  } else {
-    fs.mkdirSync(CLONE_DIR, { recursive: true });
-    try {
-      git(CLONE_DIR, ['clone', '--quiet', `https://github.com/${full}.git`, digit]);
-    } catch {
-      return null; // リポジトリがまだ無い（U-1 のユーザー作業待ち）
-    }
+    git(dir, ['fetch', '--quiet', 'origin']);
+    const head = git(dir, ['rev-parse', 'origin/HEAD']).trim();
+    return { dir, head };
   }
-  return dir;
+  fs.mkdirSync(CLONE_DIR, { recursive: true });
+  try {
+    git(CLONE_DIR, ['clone', '--quiet', '--filter=blob:none', '--no-checkout', `https://github.com/${full}.git`, digit]);
+  } catch {
+    return null; // リポジトリがまだ無い（U-1 のユーザー作業待ち）
+  }
+  return { dir, head: git(dir, ['rev-parse', 'HEAD']).trim() };
 }
 
-function scanRepo(dir) {
-  const head = git(dir, ['rev-parse', 'HEAD']).trim();
+/** サイズ表（パス → バイト数）を GitHub API の tree から得る。失敗時は null */
+async function sizesFromApi(full, head) {
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (!token) return null;
+  const res = await fetch(`https://api.github.com/repos/${full}/git/trees/${head}?recursive=1`, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept: 'application/vnd.github+json',
+      'user-agent': 'stl-wiki-media-manifest',
+    },
+  });
+  if (!res.ok) return null;
+  const json = await res.json();
+  if (json.truncated) return null;
+  const sizes = {};
+  for (const item of json.tree ?? []) {
+    if (item.type === 'blob') sizes[item.path] = item.size;
+  }
+  return sizes;
+}
+
+function scanRepo(dir, head, sizes) {
   // 初出コミット: 新しい順に走査し、上書きしていくことで最古が残る
   const firstAdd = new Map();
-  const log = git(dir, ['log', '--diff-filter=A', '--format=@@@%H', '--name-only']);
+  const log = git(dir, ['log', '--diff-filter=A', '--format=@@@%H', '--name-only', head]);
   let current = '';
   for (const line of log.split('\n')) {
     if (line.startsWith('@@@')) current = line.slice(3).trim();
     else if (line.trim()) firstAdd.set(line.trim(), current);
   }
   const files = {};
-  const tree = git(dir, ['ls-tree', '-r', '-l', 'HEAD']);
-  for (const line of tree.split('\n')) {
-    if (!line.trim()) continue;
-    const m = /^\d+ blob [0-9a-f]+ +(\d+)\t(.+)$/.exec(line);
-    if (!m) continue;
-    files[m[2]] = { size: Number(m[1]), commit: firstAdd.get(m[2]) ?? head };
+  if (sizes) {
+    for (const [p, size] of Object.entries(sizes)) {
+      files[p] = { size, commit: firstAdd.get(p) ?? head };
+    }
+  } else {
+    const tree = git(dir, ['ls-tree', '-r', '-l', head]);
+    for (const line of tree.split('\n')) {
+      if (!line.trim()) continue;
+      const m = /^\d+ blob [0-9a-f]+ +(\d+)\t(.+)$/.exec(line);
+      if (!m) continue;
+      files[m[2]] = { size: Number(m[1]), commit: firstAdd.get(m[2]) ?? head };
+    }
   }
   return { head, files };
 }
 
-function main() {
+async function main() {
   let cache = { version: 1, repos: {}, byHash: {} };
   try {
     cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8'));
@@ -72,31 +104,35 @@ function main() {
   }
   const repos = {};
   const byHash = {};
+  const failures = [];
   for (const digit of DIGITS) {
     const full = `${siteConfig.MEDIA_REPO_PREFIX}${digit}`;
-    const dir = repoDir(digit, full);
-    if (!dir || !fs.existsSync(path.join(dir, '.git'))) {
-      if (cache.repos?.[full]) {
-        repos[full] = cache.repos[full];
-        for (const [p, info] of Object.entries(cache.repos[full].files ?? {})) {
-          const sha = PATH_RE.exec(p)?.[2];
-          if (sha) byHash[sha] = { repo: full, path: p, commit: info.commit, size: info.size };
-        }
-      }
-      continue;
-    }
-    let head = '';
+    let prepared = null;
     try {
-      head = git(dir, ['rev-parse', 'HEAD']).trim();
-    } catch {
+      prepared = repoDir(digit, full);
+    } catch (e) {
+      failures.push(`${full}: 取得に失敗: ${e.message}`);
+    }
+    if (!prepared) {
+      // リポジトリが無い場合は前回の台帳を温存する
+      if (cache.repos?.[full]) repos[full] = cache.repos[full];
       continue;
     }
-    if (cache.repos?.[full]?.head === head) {
-      repos[full] = cache.repos[full];
-    } else {
-      repos[full] = scanRepo(dir);
+    try {
+      if (cache.repos?.[full]?.head === prepared.head) {
+        repos[full] = cache.repos[full];
+      } else {
+        const sizes = await sizesFromApi(full, prepared.head);
+        repos[full] = scanRepo(prepared.dir, prepared.head, sizes);
+      }
+    } catch (e) {
+      failures.push(`${full}: 走査に失敗: ${e.message}`);
+      if (cache.repos?.[full]) repos[full] = cache.repos[full];
     }
-    for (const [p, info] of Object.entries(repos[full].files ?? {})) {
+  }
+  for (const [full, repo] of Object.entries(repos)) {
+    const digit = full.slice(-1);
+    for (const [p, info] of Object.entries(repo.files ?? {})) {
       const m = PATH_RE.exec(p);
       if (!m) {
         console.warn(`[media] 命名規則に合わないファイルを無視: ${full}/${p}`);
@@ -110,9 +146,22 @@ function main() {
       byHash[sha] = { repo: full, path: p, commit: info.commit, size: info.size };
     }
   }
+  if (failures.length) {
+    for (const f of failures) console.error(`[media] ${f}`);
+    // 前回の台帳で代替できない失敗は、台帳が壊れたまま配信されるのを防ぐため失敗にする
+    const unrecovered = failures.filter((f) => !cache.repos?.[f.split(':')[0]]);
+    if (IS_CI || unrecovered.length) {
+      console.error('[media] 台帳の生成に失敗しました');
+      process.exit(1);
+    }
+    console.warn('[media] 一部のリポジトリで失敗しましたが、前回の台帳で続行します');
+  }
   fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true });
   fs.writeFileSync(CACHE_FILE, JSON.stringify({ version: 1, repos, byHash }));
   console.log(`[media] 台帳を生成: ${Object.keys(byHash).length} 件`);
 }
 
-main();
+main().catch((e) => {
+  console.error(`[media] 失敗: ${e.message}`);
+  process.exit(1);
+});

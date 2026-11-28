@@ -9,3 +9,12 @@ import { randomBytes } from 'node:crypto';
 export const SYS_NONCE: string = randomBytes(8).toString('hex');
 
 export const sysAttr = ` data-stl-sys="${SYS_NONCE}"`;
+
+/**
+ * サニタイズを通さずに断片をそのまま出すページ（最近の更新、カテゴリの
+ * ページ送り）用: 目印の属性だけを取り除く。乱数が成果物に残ると
+ * ビルドごとにバイト列が変わり、差分ビルドの照合が一致しなくなる。
+ */
+export function stripSysMarks(html: string): string {
+  return html.split(sysAttr).join('');
+}

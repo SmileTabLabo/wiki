@@ -25,6 +25,14 @@ export function shardOf(key, count) {
   return fnv1a(key) % count;
 }
 
+/** 問い合わせの語数の上限（N-16）。シャード取得が際限なくならないようにする */
+export const MAX_QUERY_TERMS = 16;
+
+export function capTerms(terms, max = MAX_QUERY_TERMS) {
+  const list = [...terms];
+  return { used: list.slice(0, max), truncated: list.length > max };
+}
+
 /**
  * AND 検索のスコア計算。
  * postingsList: [{ term, postings: { slug: tf } }]

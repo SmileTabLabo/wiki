@@ -13,17 +13,15 @@ on:
     # 夜間の整合性照合（W-21）: 03:00 JST
     - cron: '0 18 * * *'
 
-concurrency:
-  group: publish
-  cancel-in-progress: false
-
 jobs:
   build:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    outputs:
-      verify_mismatch: ${{ steps.verify.outputs.mismatch }}
+    concurrency:
+      group: publish
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,19 +41,7 @@ jobs:
           restore-keys: |
             publish-
       - name: ビルド
-        run: node scripts/build.mjs ${{ (inputs.full || github.event_name == 'workflow_dispatch' && inputs.full) && '--full' || '' }}
-      - name: 夜間照合（差分と全ビルドの一致確認）
-        id: verify
-        if: github.event_name == 'schedule'
-        run: |
-          if node scripts/build.mjs --verify-against dist; then
-            echo "mismatch=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "差分ビルドと全ビルドの不一致を検出。全ビルドの成果物で置き換える"
-            rm -rf dist
-            cp -r .build/verify dist
-            echo "mismatch=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: node scripts/build.mjs ${{ inputs.full && '--full' || '' }}
       - name: インライン検査
         run: node scripts/check-inline.mjs dist
       - name: 成果物のアップロード
@@ -68,11 +54,15 @@ jobs:
           retention-days: 1
 
   deploy:
+    if: github.event_name != 'schedule'
     needs: build
     runs-on: ubuntu-24.04
     environment: production
     permissions:
       contents: read
+    concurrency:
+      group: publish
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -88,14 +78,61 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/deploy/index.mjs --dir dist --search-dir out/search
+        run: node scripts/deploy/cli.mjs --dir dist --search-dir out/search
 
-  signal:
-    # 夜間照合で不一致があった場合、配信後にワークフロー自体を失敗として知らせる
-    needs: [build, deploy]
-    if: needs.build.outputs.verify_mismatch == 'true'
+  # 夜間照合（W-21 / N-5）。公開のグループとは分ける。
+  # 不一致なら dist を全ビルド結果に置き換え、索引を作り直し、
+  # 新しい鍵でキャッシュへ保存し直す（次の push が正しい状態を復元する）。
+  # 公開そのものは通常の経路（次の push / 手動実行）に任せる。
+  verify:
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    concurrency:
+      group: verify
+      cancel-in-progress: false
     steps:
-      - run: |
-          echo "::error::夜間照合で差分ビルドと全ビルドの不一致がありました（全ビルドを配信済み）"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: キャッシュ復元（指紋・索引・前回 dist）
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache
+            dist
+          key: publish-verify-${{ github.sha }}
+          restore-keys: |
+            publish-
+      - name: 差分ビルド（現状の再現）
+        run: node scripts/build.mjs
+      - name: 全ビルドとの照合
+        id: verify
+        run: |
+          if node scripts/build.mjs --verify-against dist; then
+            echo "mismatch=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::差分ビルドと全ビルドの不一致を検出。全ビルドの成果物で置き換える"
+            rm -rf dist
+            cp -r .build/verify dist
+            node scripts/build-index.mjs --dist dist --out out/search
+            echo "mismatch=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: キャッシュ保存（新しい鍵で上書き可能にする）
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache
+            dist
+          key: publish-verified-${{ github.run_id }}
+      - name: 不一致の通知
+        if: steps.verify.outputs.mismatch == 'true'
+        run: |
+          echo "::error::夜間照合で差分ビルドと全ビルドの不一致がありました（全ビルドの成果物をキャッシュに保存済み。次の公開で反映されます）"
           exit 1

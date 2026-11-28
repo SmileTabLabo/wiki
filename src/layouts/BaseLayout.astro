@@ -15,12 +15,13 @@ interface Props {
 const { title, slug, collection, toc = [], categories = [], updated = '', links = [] } = Astro.props;
 const isArticle = !!slug;
 const base = siteConfig.SITE_BASE;
+const ghOrg = String(siteConfig.GITHUB_REPO).split('/')[0];
 const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
   ? [
       "default-src 'none'",
       "script-src 'self'",
       "style-src 'self'",
-      `img-src 'self' https://cdn.jsdelivr.net https://raw.githubusercontent.com${siteConfig.R2_PUBLIC_BASE ? ` ${new URL(siteConfig.R2_PUBLIC_BASE).origin}` : ''}`,
+      `img-src 'self' https://cdn.jsdelivr.net/gh/${ghOrg}/ https://raw.githubusercontent.com/${ghOrg}/${siteConfig.R2_PUBLIC_BASE ? ` ${new URL(siteConfig.R2_PUBLIC_BASE).origin}` : ''}`,
       `connect-src 'self' ${new URL(siteConfig.SEARCH_ORIGIN).origin}`,
       "font-src 'self'",
       "base-uri 'none'",

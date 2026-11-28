@@ -1,8 +1,8 @@
 // 構造化検索の即時候補（W-12）。
 // DOM は createElement と textContent だけで組み立てる（innerHTML は使わない）。
-import { normalizeText, shardKey } from '../lib/normalize.js';
+import { normalizeText, registrationKeys } from '../lib/normalize.js';
 
-type Entry = [string, string, string, string[], string[], string[], string];
+type Entry = [string, string, string, string[], string[], string[], string, string[]?];
 
 export function initSuggest() {
 const input = document.getElementById('site-search-input') as HTMLInputElement | null;
@@ -43,11 +43,13 @@ if (input && list) {
     list!.replaceChildren();
   }
 
-  function show(entries: Entry[], q: string) {
+  function show(entries: Entry[], words: string[]) {
     const hits = entries
       .filter((e) => {
-        const fields = [e[1], e[0], e[2], ...e[3], ...e[4]];
-        return fields.some((v) => normalizeText(v).includes(q));
+        const fields = [e[1], e[0], e[2], ...e[3], ...e[4], ...(e[7] ?? [])];
+        const normalized = fields.map((v) => normalizeText(v));
+        // 空白で区切った語は、それぞれどこかの項目に含まれればよい（N-15）
+        return words.every((w) => normalized.some((v) => v.includes(w)));
       })
       .slice(0, 8);
     list!.replaceChildren();
@@ -72,15 +74,27 @@ if (input && list) {
   input.addEventListener('input', () => {
     const mySeq = ++seq;
     window.clearTimeout(timer);
-    const q = normalizeText(input.value);
-    if (q.length < 2) {
+    const words = input.value
+      .split(/\s+/)
+      .map((w) => normalizeText(w))
+      .filter((w) => w.length >= 2);
+    if (!words.length) {
       hide();
       return;
     }
     timer = window.setTimeout(() => {
-      loadShard(shardKey(q)).then((entries) => {
+      // 問い合わせの各語の登録キーに対応するシャードを並列に取る（N-15）
+      const keys = new Set<string>();
+      for (const w of words) {
+        for (const k of registrationKeys(w)) keys.add(k);
+      }
+      Promise.all([...keys].map((k) => loadShard(k))).then((shards) => {
         if (mySeq !== seq) return; // 古い結果は捨てる
-        show(entries, q);
+        const merged = new Map<string, Entry>();
+        for (const entries of shards) {
+          for (const e of entries) merged.set(e[0], e);
+        }
+        show([...merged.values()], words);
       });
     }, 150);
   });

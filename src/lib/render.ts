@@ -12,16 +12,16 @@ export const STATUS_MAP: Record<string, { label: string; cls: string }> = {
   '': { label: '未確認', cls: 'status-unknown' },
 };
 
+/**
+ * 見出し id の元になる文字列。入力はタグ除去済みの表示テキスト。
+ * 生 Markdown への正規表現は `[` 連続で二乗になるため使わない（N-12）。
+ * 結合文字（\p{M}）は落とさない（NS-9 の残り）。
+ */
 export function headingIdBase(text: string): string {
-  const base = text
-    .replace(/<[^>]+>/g, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, s, l) => l ?? s)
-    .replace(/[`*_~]/g, '')
+  return text
     .trim()
     .replace(/\s+/g, '-')
-    .replace(/[^\p{L}\p{N}\-_]/gu, '');
-  return base;
+    .replace(/[^\p{L}\p{M}\p{N}\-_]/gu, '');
 }
 
 export interface RenderedPage {
@@ -79,7 +79,7 @@ export function renderMarkdown(
     renderer: {
       heading(token: any) {
         const inline = (this as any).parser.parseInline(token.tokens) as string;
-        const id = ctx.claimHeadingId(headingIdBase(token.text ?? ''));
+        const id = ctx.claimHeadingId(headingIdBase(stripTags(inline)));
         if (token.depth === 2 || token.depth === 3) {
           ctx.toc.push({ depth: token.depth, text: stripTags(inline), id });
         }

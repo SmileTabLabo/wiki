@@ -36,7 +36,7 @@ export function asArray(v: any): any[] {
 }
 
 export function pageBySlug(slug: string): PageEntry | undefined {
-  return loadPages().find((p) => p.slug === slug);
+  return getGraph().bySlug.get(slug);
 }
 
 export function pageName(slug: string): string | undefined {
@@ -61,30 +61,53 @@ export function referencesSlug(data: Record<string, any>, slug: string): boolean
   return walk(rest);
 }
 
+/** 逆引き一覧の表示上限（N-14）。ハブページでも HTML が膨らまないようにする */
+export const REVERSE_DIRECT_LIMIT = 200;
+export const REVERSE_INDIRECT_LIMIT = 200;
+
+export interface ReverseLinks {
+  direct: PageEntry[];
+  indirect: { page: PageEntry; via: PageEntry }[];
+  /** 直接の参照元の総数（上限で切った場合は direct.length より大きい） */
+  directTotal: number;
+  truncated: boolean;
+}
+
 /** 逆引き: このページを関連に持つページ（直接）と、2段辿り（SoC→端末等）。W-06/W-07 でグラフ＋関連項目のみに移行 */
-export function reverseLinks(slug: string): { direct: PageEntry[]; indirect: { page: PageEntry; via: PageEntry }[] } {
+export function reverseLinks(
+  slug: string,
+  opts: { directLimit?: number; indirectLimit?: number } = {},
+): ReverseLinks {
+  const directLimit = opts.directLimit ?? REVERSE_DIRECT_LIMIT;
+  const indirectLimit = opts.indirectLimit ?? REVERSE_INDIRECT_LIMIT;
   const g = getGraph();
-  const direct: PageEntry[] = [];
+  const directAll: PageEntry[] = [];
   const seenDirect = new Set<string>();
   for (const rel of g.inRel.get(slug) ?? []) {
     if (rel.from === slug || seenDirect.has(rel.from)) continue;
     const p = g.bySlug.get(rel.from);
-    if (p) { direct.push(p); seenDirect.add(rel.from); }
+    if (p) { directAll.push(p); seenDirect.add(rel.from); }
   }
+  const direct = directAll.slice(0, directLimit);
   const indirect: { page: PageEntry; via: PageEntry }[] = [];
   const seen = new Set<string>();
-  for (const via of direct) {
+  for (const via of directAll) {
     for (const rel of g.inRel.get(via.slug) ?? []) {
       if (rel.from === slug || seenDirect.has(rel.from) || rel.from === via.slug || seen.has(rel.from)) continue;
       const p = g.bySlug.get(rel.from);
       if (!p) continue;
       seen.add(rel.from);
       indirect.push({ page: p, via });
-      if (indirect.length >= 200) break;
+      if (indirect.length >= indirectLimit) break;
     }
-    if (indirect.length >= 200) break;
+    if (indirect.length >= indirectLimit) break;
   }
-  return { direct, indirect };
+  return {
+    direct,
+    indirect,
+    directTotal: directAll.length,
+    truncated: directAll.length > direct.length,
+  };
 }
 
 /** カテゴリの子孫カテゴリ slug 集合（自分を含む） */
@@ -105,12 +128,35 @@ export function categoryMembers(slug: string): PageEntry[] {
   return getGraph().allMembers(slug);
 }
 
+let redirectsCache: { fp: string; value: Record<string, string> } | null = null;
+
+/**
+ * 転送表を読む。ビルド中は一度だけ読み、dev ではファイルの mtime/サイズで
+ * 変化を検出する（N-1: ページ描画ごとの再読み込みをやめる）。
+ * DATA_DIR があればそちらの data/ を見る（計測・テスト用、build.mjs と同じ規則）。
+ */
 export function loadRedirects(): Record<string, string> {
-  const file = path.join(ROOT, 'data', 'redirects.yaml');
-  if (!fs.existsSync(file)) return {};
-  const parsed = parseYamlText(fs.readFileSync(file, 'utf-8'), 'data/redirects.yaml');
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-  return Object.fromEntries(Object.entries(parsed as Record<string, any>).map(([k, v]) => [k, String(v)]));
+  const dataDir = process.env.DATA_DIR ? path.resolve(ROOT, process.env.DATA_DIR) : path.join(ROOT, 'data');
+  const file = path.join(dataDir, 'redirects.yaml');
+  let fp = 'build';
+  if (process.env.STL_BUILD !== '1') {
+    try {
+      const st = fs.statSync(file);
+      fp = `${st.mtimeMs}:${st.size}`;
+    } catch {
+      fp = 'missing';
+    }
+  }
+  if (redirectsCache && redirectsCache.fp === fp) return redirectsCache.value;
+  let value: Record<string, string> = {};
+  if (fs.existsSync(file)) {
+    const parsed = parseYamlText(fs.readFileSync(file, 'utf-8'), 'data/redirects.yaml');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      value = Object.fromEntries(Object.entries(parsed as Record<string, any>).map(([k, v]) => [k, String(v)]));
+    }
+  }
+  redirectsCache = { fp, value };
+  return value;
 }
 
 export function updatedStr(p: PageEntry): string {
