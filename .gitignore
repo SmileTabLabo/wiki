@@ -1,3 +1,8 @@
 node_modules/
 dist/
 .astro/
+.cache/
+.build/
+out/
+test-results/
+playwright-report/

@@ -7,15 +7,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import matter from 'gray-matter';
 import * as pagefind from 'pagefind';
+import { loadContent } from '../src/lib/load.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONTENT_DIR = path.join(ROOT, 'content');
-const COLLECTIONS = [
-  'device', 'component', 'maker', 'series', 'category',
-  'software', 'technique', 'analysis', 'project', 'glossary', 'page',
-];
 
 export function toPlainText(md) {
   let t = md ?? '';
@@ -46,12 +42,10 @@ async function main() {
   const { index, errors } = await pagefind.createIndex({ forceLanguage: 'ja' });
   if (!index) throw new Error(`createIndex failed: ${errors?.join('; ')}`);
   let count = 0;
-  for (const col of COLLECTIONS) {
-    const dir = path.join(CONTENT_DIR, col);
-    if (!fs.existsSync(dir)) continue;
-    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort()) {
-      const slug = file.replace(/\.md$/, '');
-      const { data, content } = matter(fs.readFileSync(path.join(dir, file), 'utf-8'));
+  for (const page of loadContent(CONTENT_DIR)) {
+    if (page.virtual) continue;
+    {
+      const { slug, data, body: content } = page;
       // name/model/aliases/marking を中心に、frontmatter の全スカラー値（type 等）も索引に含める。
       // 「カスタムROM」のように type にしか現れない語を取りこぼさないため。
       const head = Object.values(data)

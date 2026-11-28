@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import matter from 'gray-matter';
-import { load as yamlLoad } from 'js-yaml';
+import { createLoader, parseYamlText, COLLECTIONS } from './load.js';
 
 export interface PageEntry {
   slug: string;
@@ -9,50 +8,22 @@ export interface PageEntry {
   data: Record<string, any>;
   body: string;
   virtual?: boolean;
+  /** content/<collection>/<slug>.md（仮想ページは null） */
+  path: string | null;
 }
+
+export { COLLECTIONS };
 
 const ROOT = process.cwd();
 const CONTENT_DIR = path.join(ROOT, 'content');
-export const COLLECTIONS = [
-  'device', 'component', 'maker', 'series', 'category',
-  'software', 'technique', 'analysis', 'project', 'glossary', 'page',
-];
-
-let cache: PageEntry[] | null = null;
+const loader = createLoader(CONTENT_DIR);
 
 export function loadPages(): PageEntry[] {
-  if (cache) return cache;
-  const pages: PageEntry[] = [];
-  for (const col of COLLECTIONS) {
-    const dir = path.join(CONTENT_DIR, col);
-    if (!fs.existsSync(dir)) continue;
-    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort()) {
-      const slug = file.replace(/\.md$/, '');
-      const raw = fs.readFileSync(path.join(dir, file), 'utf-8');
-      const { data, content } = matter(raw);
-      pages.push({ slug, collection: col, data: data ?? {}, body: content });
-    }
-  }
-  // まだ作られていないカテゴリは、一覧だけの自動ページ（仮想カテゴリ）を出す（仕様6章）
-  const existing = new Set(pages.map((p) => p.slug));
-  const referencedCats = new Set<string>();
-  for (const p of pages) {
-    for (const c of asArray(p.data.categories)) referencedCats.add(String(c));
-    for (const c of asArray(p.data.parents)) referencedCats.add(String(c));
-  }
-  for (const slug of referencedCats) {
-    if (!existing.has(slug)) {
-      pages.push({
-        slug,
-        collection: 'category',
-        data: { name: slug, categories: [], parents: [] },
-        body: '',
-        virtual: true,
-      });
-    }
-  }
-  cache = pages;
-  return pages;
+  return loader.loadPages() as PageEntry[];
+}
+
+export function invalidateContentCache(): void {
+  loader.invalidate();
 }
 
 export function asArray(v: any): any[] {
@@ -141,8 +112,8 @@ export function categoryMembers(slug: string): PageEntry[] {
 export function loadRedirects(): Record<string, string> {
   const file = path.join(ROOT, 'data', 'redirects.yaml');
   if (!fs.existsSync(file)) return {};
-  const parsed = yamlLoad(fs.readFileSync(file, 'utf-8'));
-  if (!parsed || typeof parsed !== 'object') return {};
+  const parsed = parseYamlText(fs.readFileSync(file, 'utf-8'), 'data/redirects.yaml');
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
   return Object.fromEntries(Object.entries(parsed as Record<string, any>).map(([k, v]) => [k, String(v)]));
 }
 
