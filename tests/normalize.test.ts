@@ -22,6 +22,11 @@ describe('registrationKeys（N-15）', () => {
   it('数字の連なりの開始位置も登録する（型番の途中から引ける）', () => {
     expect([...registrationKeys('MT8176')]).toEqual(expect.arrayContaining(['mt', '81']));
     expect([...registrationKeys('Z581KL')]).toEqual(expect.arrayContaining(['z5', '58']));
+    expect([...registrationKeys('型番X12345')]).toEqual(expect.arrayContaining(['12']));
+  });
+  it('漢字の直後の数字列と数字だけの語は、語頭キー以外に登録しない', () => {
+    expect([...registrationKeys('第12345話')]).not.toContain('12');
+    expect([...registrationKeys('12345')]).toEqual(['12']);
   });
   it('先頭が数字なら重複登録しない', () => {
     expect([...registrationKeys('8176')]).toEqual(['81']);

@@ -109,6 +109,80 @@ describe('build-index の出力', () => {
   });
 });
 
+describe('よく出る語の除外（計画 R-12）', () => {
+  let out3: string;
+  let manifest3: any;
+
+  beforeAll(() => {
+    out3 = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-index-stop-'));
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-stop-'));
+    const content = path.join(base, 'content/device');
+    fs.mkdirSync(content, { recursive: true });
+    for (let i = 0; i < 60; i++) {
+      fs.writeFileSync(
+        path.join(content, `p-${i}.md`),
+        `---\nname: ページ${i}\n---\n共通の定型文です。unique${i} です。\n`,
+      );
+    }
+    const emptyDist = path.join(base, 'dist');
+    fs.mkdirSync(emptyDist, { recursive: true });
+    execFileSync('node', ['scripts/build-index.mjs', '--dist', emptyDist, '--out', out3], {
+      cwd: process.cwd(),
+      encoding: 'utf-8',
+      env: {
+        ...process.env,
+        CONTENT_DIR: path.join(base, 'content'),
+        DATA_DIR: path.join(base, 'data'),
+        STL_CACHE_DIR: path.join(base, 'cache'),
+      },
+    });
+    manifest3 = JSON.parse(fs.readFileSync(path.join(out3, 'manifest.json'), 'utf-8'));
+    fs.rmSync(base, { recursive: true, force: true });
+  }, 60000);
+
+  afterAll(() => {
+    fs.rmSync(out3, { recursive: true, force: true });
+  });
+
+  it('全ページに出る語は stopTerms に入り、転置リストに無い', () => {
+    expect(manifest3.stopTerms).toContain('共通');
+    // 1ページだけの語は索引に残る
+    expect(manifest3.stopTerms).not.toContain('unique0');
+    const shard = JSON.parse(
+      fs.readFileSync(path.join(out3, `t/${shardOf('共通', manifest3.termShards)}.json`), 'utf-8'),
+    );
+    expect(shard['共通']).toBeUndefined();
+    const shard2 = JSON.parse(
+      fs.readFileSync(path.join(out3, `t/${shardOf('unique0', manifest3.termShards)}.json`), 'utf-8'),
+    );
+    expect(shard2['unique0']).toBeTruthy();
+  });
+});
+
+describe('大きいシャードの分割（W-17）', () => {
+  it('上限を超えたシャードは {"split": N} と分割ファイルになる', () => {
+    const out4 = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-index-split-'));
+    const emptyDist = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-dist-split-'));
+    execFileSync('node', ['scripts/build-index.mjs', '--dist', emptyDist, '--out', out4], {
+      cwd: process.cwd(),
+      encoding: 'utf-8',
+      env: { ...process.env, STL_SPLIT_LIMIT: '100' },
+    });
+    // 実コンテンツの s/mt（MT8176 のシャード）は 100 バイトを超えるので分割される
+    const head = JSON.parse(fs.readFileSync(path.join(out4, 's/mt.json'), 'utf-8'));
+    expect(typeof head.split).toBe('number');
+    expect(head.split).toBeGreaterThanOrEqual(1);
+    const part0 = JSON.parse(fs.readFileSync(path.join(out4, 's/mt.0.json'), 'utf-8'));
+    expect(Array.isArray(part0)).toBe(true);
+    const all = Array.from({ length: head.split }, (_, i) =>
+      JSON.parse(fs.readFileSync(path.join(out4, `s/mt.${i}.json`), 'utf-8')),
+    ).flat();
+    expect(all.some((e: any[]) => e[0] === 'mt8176')).toBe(true);
+    fs.rmSync(out4, { recursive: true, force: true });
+    fs.rmSync(emptyDist, { recursive: true, force: true });
+  }, 60000);
+});
+
 describe('全文索引は本文だけから作る（N-6）', () => {
   let out2: string;
   let manifest2: any;

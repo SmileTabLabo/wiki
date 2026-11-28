@@ -30,8 +30,21 @@ if (input && list) {
     let p = shardCache.get(shard);
     if (!p) {
       p = manifestHash()
-        .then((h) => fetch(`${origin}/s/${encodeURIComponent(shard)}.json${h ? `?h=${h}` : ''}`))
-        .then((r) => (r.ok ? r.json() : []))
+        .then(async (h) => {
+          const q = h ? `?h=${h}` : '';
+          const getJson = (name: string) =>
+            fetch(`${origin}/s/${encodeURIComponent(name)}${q}`).then((r) => (r.ok ? r.json() : null));
+          const first = await getJson(`${shard}.json`);
+          if (Array.isArray(first)) return first as Entry[];
+          // 大きいシャードは {"split": N} + 分割ファイルの形（W-17）
+          if (first && typeof first === 'object' && typeof (first as { split?: unknown }).split === 'number') {
+            const parts = await Promise.all(
+              Array.from({ length: (first as { split: number }).split }, (_, i) => getJson(`${shard}.${i}.json`)),
+            );
+            return parts.flatMap((part) => (Array.isArray(part) ? (part as Entry[]) : []));
+          }
+          return [] as Entry[];
+        })
         .catch(() => [] as Entry[]);
       shardCache.set(shard, p);
     }

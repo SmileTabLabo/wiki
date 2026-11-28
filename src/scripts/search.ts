@@ -15,6 +15,7 @@ interface Manifest {
   docCount: number;
   termShards: number;
   docShards: number;
+  stopTerms?: string[];
 }
 
 let manifestPromise: Promise<Manifest | null> | null = null;
@@ -77,10 +78,18 @@ async function runSearch(q: string) {
     return;
   }
   // 語数に上限を付け、シャードは並列に取る（N-16）
-  const { used: tokens, truncated } = capTerms(allTokens);
+  const capped = capTerms(allTokens);
   const manifest = await loadManifest();
   if (!manifest) {
     status.textContent = '索引を読み込めませんでした。';
+    return;
+  }
+  // よく出る語（索引側で除外済み）は問い合わせからも外す（計画 R-12）
+  const stop = new Set(manifest.stopTerms ?? []);
+  const tokens = capped.used.filter((t) => !stop.has(t));
+  const truncated = capped.truncated;
+  if (!tokens.length) {
+    status.textContent = 'ありふれた語だけでは検索できません。別の語と組み合わせて検索してください。';
     return;
   }
   const postingsList = await Promise.all(

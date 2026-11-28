@@ -20,9 +20,18 @@ function currentSlug(): string {
 
 const slug = currentSlug();
 if (origin && slug) {
-  fetch(`${origin}/redirects/${encodeURIComponent(shardKey(slug))}.json`)
-    .then((r) => (r.ok ? r.json() : null))
-    .then((map) => {
+  const key = shardKey(slug);
+  const getJson = (name: string) =>
+    fetch(`${origin}/redirects/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null));
+  getJson(`${key}.json`)
+    .then(async (map) => {
+      // 大きいシャードは {"split": N} + 分割ファイルの形（W-17）
+      if (map && typeof map === 'object' && typeof (map as { split?: unknown }).split === 'number') {
+        const parts = await Promise.all(
+          Array.from({ length: (map as { split: number }).split }, (_, i) => getJson(`${key}.${i}.json`)),
+        );
+        map = Object.assign({}, ...parts.filter((p) => p && typeof p === 'object'));
+      }
       const to = map && typeof map === 'object' ? (map as Record<string, string>)[slug] : undefined;
       if (to) location.replace(`${siteBase}${to}/${location.search}${location.hash}`);
     })

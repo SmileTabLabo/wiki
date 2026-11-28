@@ -245,6 +245,16 @@ function main() {
       inverted.get(term).set(doc.slug, n);
     }
   }
+  // よく出る語の除外（計画 R-12）: 文書の2割超に出る語は転置リストに入れない。
+  // 識別力がないうえ、1語で巨大な転置リストになり転送量を押し上げる。
+  const stopTerms = new Set();
+  if (docs.length >= 50) {
+    for (const [term, postings] of inverted) {
+      if (postings.size > docs.length * 0.2) stopTerms.add(term);
+    }
+    for (const term of stopTerms) inverted.delete(term);
+  }
+
   let totalBytes = 0;
   for (const [term, postings] of inverted) {
     totalBytes += term.length * 2 + JSON.stringify(Object.fromEntries(postings)).length;
@@ -268,6 +278,39 @@ function main() {
   }
   for (const [n, obj] of dShards) put(`d/${n}.json`, obj);
 
+  // ---- 大きいシャードの分割（W-17: 1ファイル 200KB 以下） ----
+  // s/ names/ idx/ backlinks/ redirects/ のうち上限を超えるものは、
+  // 本体を {"split": N} にし、中身を <名前>.<番号>.json へ分ける。
+  const SPLIT_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024);
+  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects)\//.test(rel));
+  for (const rel of splitTargets) {
+    const content = files.get(rel);
+    if (Buffer.byteLength(content) <= SPLIT_LIMIT) continue;
+    const data = JSON.parse(content);
+    const entries = Array.isArray(data) ? data.map((v) => [null, v]) : Object.entries(data);
+    const parts = [];
+    let cur = [];
+    let curSize = 2;
+    for (const e of entries) {
+      const s = JSON.stringify(e[1]).length + (e[0] ? JSON.stringify(e[0]).length + 1 : 0) + 1;
+      if (cur.length && curSize + s > SPLIT_LIMIT) {
+        parts.push(cur);
+        cur = [];
+        curSize = 2;
+      }
+      cur.push(e);
+      curSize += s;
+    }
+    if (cur.length) parts.push(cur);
+    if (parts.length < 2) continue;
+    const base = rel.replace(/\.json$/, '');
+    parts.forEach((part, i) => {
+      const obj = Array.isArray(data) ? part.map((e) => e[1]) : Object.fromEntries(part);
+      files.set(`${base}.${i}.json`, JSON.stringify(obj));
+    });
+    files.set(rel, JSON.stringify({ split: parts.length }));
+  }
+
   // ---- manifest ----
   const fileHashes = {};
   for (const [rel, content] of files) fileHashes[rel] = sha256(content);
@@ -282,6 +325,7 @@ function main() {
     docCount: docs.length,
     termShards,
     docShards,
+    stopTerms: [...stopTerms].sort(),
     files: fileHashes,
   };
   files.set('manifest.json', JSON.stringify(manifest));
