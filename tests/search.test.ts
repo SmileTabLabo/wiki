@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 // @ts-ignore JS モジュール
-import { fnv1a, planShardCount, shardOf, scoreResults, capTerms, MAX_QUERY_TERMS } from '../src/lib/search-core.js';
+import { fnv1a, planShardCount, shardOf, scoreResults, scoreResultsOr, capTerms, MAX_QUERY_TERMS } from '../src/lib/search-core.js';
 
 describe('search-core', () => {
   it('fnv1a は決定的', () => {
@@ -41,5 +41,35 @@ describe('search-core', () => {
     expect(used).toHaveLength(MAX_QUERY_TERMS);
     expect(truncated).toBe(true);
     expect(capTerms(['a', 'b']).truncated).toBe(false);
+  });
+  it('OR 検索: 和集合を合計スコアで並べる', () => {
+    const hits = scoreResultsOr(
+      [
+        { term: 'a', postings: { x: 5, y: 9 } },
+        { term: 'b', postings: { x: 5, z: 1 } },
+      ],
+      10,
+    );
+    // 両語に現れる x が合計スコアで最上位
+    expect(hits.map((h) => h.slug)).toEqual(['x', 'y', 'z']);
+  });
+  it('R-1: tf 分布が語ごとに違うと上位 K 件の AND が空になり、OR で代替できる', () => {
+    // 除外語の転置リストは語ごとに tf 上位 K 件へ絞られる（Q-1）。
+    // 語 A は a 系の文書で tf が高く、語 B は b 系で高い。両方を含む
+    // 文書（shared）はどちらの語でも tf が低く、上位 K 件から落ちる
+    const K = 3;
+    const topK = (postings: Record<string, number>) =>
+      Object.fromEntries(
+        Object.entries(postings)
+          .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+          .slice(0, K),
+      );
+    const listA = { term: 'a', postings: topK({ a1: 9, a2: 8, a3: 7, shared: 1 }) };
+    const listB = { term: 'b', postings: topK({ b1: 9, b2: 8, b3: 7, shared: 1 }) };
+    // 絞られたリスト同士は共通部分を持たない
+    expect(scoreResults([listA, listB], 100)).toEqual([]);
+    // OR の代替表示では、実際に一致する文書が返る
+    const hits = scoreResultsOr([listA, listB], 100);
+    expect(hits.map((h) => h.slug)).toEqual(['a1', 'b1', 'a2', 'b2', 'a3', 'b3']);
   });
 });

@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { tokenize } from '../src/lib/tokenize.js';
-import { fnv1a, shardOf, scoreResults } from '../src/lib/search-core.js';
+import { fnv1a, shardOf, scoreResults, scoreResultsOr } from '../src/lib/search-core.js';
 import { queryKeys } from '../src/lib/normalize.js';
 
 const args = process.argv.slice(2);
@@ -159,7 +159,14 @@ function searchTransfer(searchDir) {
     }
     stopPostings.push({ term, postings: merged });
   }
-  const stopHits = scoreResults(stopPostings, manifest.docCount).slice(0, 20);
+  // クライアントと同じく、AND が空なら OR の合計スコアで代替表示する（R-1）
+  let stopRanked = scoreResults(stopPostings, manifest.docCount);
+  let stopFallback = false;
+  if (!stopRanked.length && stopPostings.length > 1) {
+    stopRanked = scoreResultsOr(stopPostings, manifest.docCount);
+    stopFallback = stopRanked.length > 0;
+  }
+  const stopHits = stopRanked.slice(0, 20);
   const stopDocShards = new Set(stopHits.map((h) => shardOf(h.slug, manifest.docShards)));
   for (const n of stopDocShards) {
     for (const f of shardFiles(searchDir, `d/${n}.json`)) {
@@ -169,7 +176,7 @@ function searchTransfer(searchDir) {
   }
   return {
     suggest, suggestGz, full, fullGz, hits: hits.length,
-    stopOnly, stopOnlyGz, stopHits: stopHits.length,
+    stopOnly, stopOnlyGz, stopHits: stopHits.length, stopFallback,
     fetchedPostings: postingsList.reduce((a, p) => a + Object.keys(p.postings).length, 0),
   };
 }
@@ -228,6 +235,8 @@ for (const scale of SCALES) {
     fulltextGzBytes: transfer.fullGz,
     stopOnlyBytes: transfer.stopOnly,
     stopOnlyGzBytes: transfer.stopOnlyGz,
+    stopHits: transfer.stopHits,
+    stopFallback: transfer.stopFallback,
     mediaCount,
     warn,
   };
@@ -244,11 +253,11 @@ if (REPORT) {
   const lines = [
     `# 計測結果（${new Date().toISOString()}）`,
     '',
-    '| ページ数 | コミット数 | 全ビルド | 差分（1ページ変更） | 差分（カテゴリ名称変更） | dist ファイル数 | dist 総量 | 検索ファイル数 | 検索総量 | 検索最大ファイル | 最大ページ | 最大カテゴリページ | 検索転送（候補） | 検索転送（候補・gzip） | 検索転送（全文） | 検索転送（全文・gzip） | 検索転送（除外語のみ） | 検索転送（除外語のみ・gzip） | メディア件数 |',
-    '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+    '| ページ数 | コミット数 | 全ビルド | 差分（1ページ変更） | 差分（カテゴリ名称変更） | dist ファイル数 | dist 総量 | 検索ファイル数 | 検索総量 | 検索最大ファイル | 最大ページ | 最大カテゴリページ | 検索転送（候補） | 検索転送（候補・gzip） | 検索転送（全文） | 検索転送（全文・gzip） | 検索転送（除外語のみ） | 検索転送（除外語のみ・gzip） | 除外語クエリ結果件数 | 除外語クエリ OR 代替 | メディア件数 |',
+    '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|---:|',
     ...rows.map(
       (r) =>
-        `| ${r.pagesTotal} | ${r.commits} | ${(r.fullMs / 1000).toFixed(1)}s | ${(r.diffMs / 1000).toFixed(1)}s | ${(r.catMs / 1000).toFixed(1)}s | ${r.distFiles} | ${mb(r.distBytes)} | ${r.searchFiles} | ${mb(r.searchBytes)} | ${kb(r.searchMaxFile)} | ${kb(r.maxHtml)} | ${kb(r.maxCategoryHtml)} | ${kb(r.suggestBytes)} | ${kb(r.suggestGzBytes)} | ${kb(r.fulltextBytes)} | ${kb(r.fulltextGzBytes)} | ${kb(r.stopOnlyBytes)} | ${kb(r.stopOnlyGzBytes)} | ${r.mediaCount} |`,
+        `| ${r.pagesTotal} | ${r.commits} | ${(r.fullMs / 1000).toFixed(1)}s | ${(r.diffMs / 1000).toFixed(1)}s | ${(r.catMs / 1000).toFixed(1)}s | ${r.distFiles} | ${mb(r.distBytes)} | ${r.searchFiles} | ${mb(r.searchBytes)} | ${kb(r.searchMaxFile)} | ${kb(r.maxHtml)} | ${kb(r.maxCategoryHtml)} | ${kb(r.suggestBytes)} | ${kb(r.suggestGzBytes)} | ${kb(r.fulltextBytes)} | ${kb(r.fulltextGzBytes)} | ${kb(r.stopOnlyBytes)} | ${kb(r.stopOnlyGzBytes)} | ${r.stopHits} | ${r.stopFallback ? 'あり' : 'なし'} | ${r.mediaCount} |`,
     ),
     '',
   ];

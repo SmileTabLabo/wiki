@@ -1,7 +1,7 @@
 // 全文検索ページ（W-18）。転置索引のシャードを取得し、
 // AND + tf-idf で並べ、DOM は textContent と <mark> 分割だけで作る。
 import { tokenize } from '../lib/tokenize.js';
-import { fnv1a, shardOf, scoreResults, capTerms } from '../lib/search-core.js';
+import { fnv1a, shardOf, scoreResults, scoreResultsOr, capTerms } from '../lib/search-core.js';
 
 const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
 const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
@@ -136,6 +136,7 @@ async function runSearch(q: string) {
   const truncated = capped.truncated;
   let postingsList: { term: string; postings: Record<string, number> }[];
   let usedTokens: string[];
+  let stopOnly = false;
   if (tokens.length) {
     postingsList = await Promise.all(
       tokens.map(async (term) => {
@@ -149,11 +150,21 @@ async function runSearch(q: string) {
       stopTokens.map(async (term) => ({ term, postings: await loadStopPostings(term, manifest.hash) })),
     );
     usedTokens = stopTokens;
+    stopOnly = true;
   } else {
     status.textContent = 'ありふれた語だけでは検索できません。別の語と組み合わせて検索してください。';
     return;
   }
-  const hits = scoreResults(postingsList, manifest.docCount).slice(0, 20);
+  let ranked = scoreResults(postingsList, manifest.docCount);
+  // 除外語の転置リストは語ごとに tf 上位 K 件へ絞られており、tf 分布が
+  // 語ごとに違うと AND が空になりうる（R-1）。除外語だけの問い合わせで
+  // AND が空なら、合計スコア（OR）で代わりに表示する
+  let orFallback = false;
+  if (!ranked.length && stopOnly && stopTokens.length > 1) {
+    ranked = scoreResultsOr(postingsList, manifest.docCount);
+    orFallback = ranked.length > 0;
+  }
+  const hits = ranked.slice(0, 20);
   if (!hits.length) {
     // 漢字1文字だけの問い合わせは bigram 索引ではほぼ一致しない（N-16）
     const singleCjk = usedTokens.length === 1 && usedTokens[0].length === 1;
@@ -162,7 +173,11 @@ async function runSearch(q: string) {
       : '一致するページはありません。';
     return;
   }
-  status.textContent = truncated ? `${hits.length} 件（検索語が多いため先頭の一部で検索しました）` : `${hits.length} 件`;
+  status.textContent = truncated
+    ? `${hits.length} 件（検索語が多いため先頭の一部で検索しました）`
+    : orFallback
+      ? `${hits.length} 件（一部の語で一致したページを表示しています）`
+      : `${hits.length} 件`;
   const docShardsNeeded = new Map<number, string[]>();
   for (const h of hits) {
     const n = shardOf(h.slug, manifest.docShards);

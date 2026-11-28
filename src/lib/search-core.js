@@ -62,3 +62,24 @@ export function scoreResults(postingsList, totalDocs) {
     .map((slug) => ({ slug, score: scores.get(slug) ?? 0 }))
     .sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
 }
+
+/**
+ * OR 検索のスコア計算（合計スコアで順位付け）。
+ * 除外語の転置リストは語ごとに tf 上位 K 件へ絞られるため、語ごとに
+ * tf 分布が違うと AND（共通部分）が空になりうる（R-1）。その場合の
+ * 代替表示として、全語の和集合を合計スコアで並べる。
+ */
+export function scoreResultsOr(postingsList, totalDocs) {
+  const scores = new Map();
+  for (const { postings } of postingsList) {
+    const slugs = Object.keys(postings);
+    const df = slugs.length;
+    const idf = Math.log(1 + totalDocs / Math.max(1, df));
+    for (const s of slugs) {
+      scores.set(s, (scores.get(s) ?? 0) + (postings[s] ?? 0) * idf);
+    }
+  }
+  return [...scores.entries()]
+    .map(([slug, score]) => ({ slug, score }))
+    .sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
+}
