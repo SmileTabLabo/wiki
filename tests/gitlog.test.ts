@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 // @ts-ignore JS モジュール
-import { collectHistory, parseGitLog, recentWindowSize, RECENT_LIMIT } from '../src/lib/gitlog-core.js';
+import { collectHistory, collectRedirectTimes, parseGitLog, recentWindowSize, RECENT_LIMIT } from '../src/lib/gitlog-core.js';
 
 let repo: string;
 const cacheFile = () => path.join(repo, 'cache.json');
@@ -57,6 +57,61 @@ describe('collectHistory', () => {
     expect(h2.commits).toHaveLength(4);
     expect(h2.commits[0].subject).toBe('b を追加');
     expect(h2.commits.slice(1).map((c: any) => c.hash)).toEqual(h1.commits.map((c: any) => c.hash));
+  });
+});
+
+describe('collectRedirectTimes（M-8）', () => {
+  let repo2: string;
+  const t = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+  function git2(args: string[], env: Record<string, string> = {}) {
+    return execFileSync('git', args, { cwd: repo2, encoding: 'utf-8', env: { ...process.env, ...env } });
+  }
+  function commit2(msg: string, date: string) {
+    git2(['add', '-A']);
+    git2(
+      ['-c', 'user.name=yuma shimizu', '-c', 'user.email=46545607+mouseos@users.noreply.github.com', 'commit', '-q', '-m', msg],
+      { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    );
+  }
+  const file = () => path.join(repo2, 'data/redirects.yaml');
+  const cache = () => path.join(repo2, 'rt-cache.json');
+
+  beforeAll(() => {
+    repo2 = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-git-rt-'));
+    git2(['init', '-q', '.']);
+    fs.mkdirSync(path.join(repo2, 'data'), { recursive: true });
+    fs.writeFileSync(file(), 'old-a: page-a\n');
+    commit2('転送 old-a を追加', '2026-11-01T10:00:00+09:00');
+    fs.writeFileSync(file(), 'old-a: page-a\nold-b: page-b\n');
+    commit2('転送 old-b を追加', '2026-11-05T10:00:00+09:00');
+    fs.writeFileSync(file(), 'old-a: page-c\nold-b: page-b\n');
+    commit2('old-a の転送先を変更', '2026-11-10T10:00:00+09:00');
+  });
+
+  afterAll(() => {
+    fs.rmSync(repo2, { recursive: true, force: true });
+  });
+
+  it('項目ごとの初出（転送先変更は変更時点）の日時が取れる', () => {
+    const times = collectRedirectTimes({ cwd: repo2, file: file(), cacheFile: cache() });
+    expect(times).not.toBeNull();
+    expect(times!.get('old-b')).toBe(t('2026-11-05T10:00:00+09:00'));
+    expect(times!.get('old-a')).toBe(t('2026-11-10T10:00:00+09:00'));
+  });
+
+  it('キャッシュが効き、同じ結果が返る', () => {
+    const times = collectRedirectTimes({ cwd: repo2, file: file(), cacheFile: cache() });
+    expect(times!.get('old-b')).toBe(t('2026-11-05T10:00:00+09:00'));
+    expect(fs.existsSync(cache())).toBe(true);
+  });
+
+  it('新しい転送を足すと、その項目だけ新しい日時になる', () => {
+    fs.writeFileSync(file(), 'old-a: page-c\nold-b: page-b\nold-c: page-a\n');
+    commit2('転送 old-c を追加', '2026-11-15T10:00:00+09:00');
+    const times = collectRedirectTimes({ cwd: repo2, file: file(), cacheFile: cache() });
+    expect(times!.get('old-c')).toBe(t('2026-11-15T10:00:00+09:00'));
+    expect(times!.get('old-b')).toBe(t('2026-11-05T10:00:00+09:00'));
+    expect(times!.get('old-a')).toBe(t('2026-11-10T10:00:00+09:00'));
   });
 });
 

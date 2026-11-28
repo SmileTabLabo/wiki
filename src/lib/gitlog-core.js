@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -185,4 +186,103 @@ export function collectHistory({ cwd, contentDir, cacheFile, env = process.env }
     }
   }
   return { head, count, commits, files };
+}
+
+function parseRedirectEntries(text) {
+  const map = new Map();
+  for (const line of String(text).split('\n')) {
+    const m = /^([a-z0-9]+(?:-[a-z0-9]+)*):\s*(\S+)/.exec(line);
+    if (m) map.set(m[1], m[2]);
+  }
+  return map;
+}
+
+/**
+ * 転送表（data/redirects.yaml）の項目ごとの作成日時（M-8）。
+ * 毎ビルド git blame するとコストが履歴の長さに比例して増えるため、
+ * 転送表を触ったコミットだけを git log で集め、各版の内容と現在の表を
+ * 突き合わせて、項目が現れた（または転送先が変わった）コミットの日時を
+ * その項目の日時とする。結果は cacheFile にキャッシュし、転送表を触った
+ * 最新コミットとファイル内容が変わらなければ再計算しない。
+ * 戻り値: Map<slug, unix秒>。git が使えない等で取れなければ null。
+ */
+export function collectRedirectTimes({ cwd, file, cacheFile }) {
+  const abs = path.resolve(cwd, file);
+  if (!fs.existsSync(abs)) return null;
+  let top;
+  try {
+    top = git(path.dirname(abs), ['rev-parse', '--show-toplevel']).trim();
+  } catch {
+    return null;
+  }
+  const rel = path.relative(top, abs).split(path.sep).join('/');
+  if (rel.startsWith('..')) return null;
+
+  let content;
+  try {
+    content = fs.readFileSync(abs, 'utf-8');
+  } catch {
+    return null;
+  }
+  const fileSha = createHash('sha256').update(content).digest('hex');
+
+  let commits;
+  try {
+    const out = git(top, ['log', '--format=%H%x1f%ct', '--', rel]);
+    commits = out
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => {
+        const [hash, ct] = l.split('\x1f');
+        return { hash, time: Number(ct) || 0 };
+      });
+  } catch {
+    return null;
+  }
+  const headKey = commits[0]?.hash ?? '';
+
+  if (cacheFile) {
+    try {
+      const cache = JSON.parse(fs.readFileSync(cacheFile, 'utf-8'));
+      if (cache.head === headKey && cache.fileSha === fileSha && cache.times) {
+        return new Map(Object.entries(cache.times).map(([k, v]) => [k, Number(v)]));
+      }
+    } catch {
+      /* キャッシュなし */
+    }
+  }
+
+  const current = parseRedirectEntries(content);
+  const times = new Map();
+  const remaining = new Set(current.keys());
+  // 新しい版から古い版へ辿る。ある版で消えた（または転送先が違う）項目は、
+  // 1つ新しい版のコミットで現れたものとする
+  let prevTime = commits[0]?.time ?? 0;
+  for (const c of commits) {
+    if (!remaining.size) break;
+    let version;
+    try {
+      version = parseRedirectEntries(git(top, ['show', `${c.hash}:${rel}`]));
+    } catch {
+      continue;
+    }
+    for (const slug of [...remaining]) {
+      if (!version.has(slug) || version.get(slug) !== current.get(slug)) {
+        times.set(slug, prevTime);
+        remaining.delete(slug);
+      }
+    }
+    prevTime = c.time;
+  }
+  for (const slug of remaining) times.set(slug, prevTime);
+
+  if (cacheFile) {
+    try {
+      fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+      fs.writeFileSync(cacheFile, JSON.stringify({ head: headKey, fileSha, times: Object.fromEntries(times) }));
+    } catch {
+      /* キャッシュは書けなくてもよい */
+    }
+  }
+  return times;
 }

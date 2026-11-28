@@ -1,6 +1,6 @@
 // 構造化検索の即時候補（W-12）。
 // DOM は createElement と textContent だけで組み立てる（innerHTML は使わない）。
-import { normalizeText, registrationKeys } from '../lib/normalize.js';
+import { normalizeText, queryKeys } from '../lib/normalize.js';
 
 type Entry = [string, string, string, string[], string[], string[], string, string[]?];
 
@@ -96,10 +96,11 @@ if (input && list) {
       return;
     }
     timer = window.setTimeout(() => {
-      // 問い合わせの各語の登録キーに対応するシャードを並列に取る（N-15）
+      // 問い合わせの各語のキーに対応するシャードを並列に取る（N-15）。
+      // 3文字以上の語は3文字キーだけを使い、取得を小さくする（M-6）
       const keys = new Set<string>();
       for (const w of words) {
-        for (const k of registrationKeys(w)) keys.add(k);
+        for (const k of queryKeys(w)) keys.add(k);
       }
       Promise.all([...keys].map((k) => loadShard(k))).then((shards) => {
         if (mySeq !== seq) return; // 古い結果は捨てる

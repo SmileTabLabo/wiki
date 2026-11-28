@@ -57,7 +57,40 @@ export function stripCodeSegments(body) {
     }
     kept.push(line);
   }
-  return kept.join('\n').replace(/(`+)[\s\S]*?\1/g, (s) => ' '.repeat(s.length));
+  return blankInlineCode(kept.join('\n'));
+}
+
+/**
+ * インラインコードを空白化する（M-4）。後方参照つき正規表現は、閉じのない
+ * 長いバッククォート連なりで二乗走査になるため、1回の線形走査で対応させる。
+ * CommonMark の code span の規則どおり、開いた連なりと同じ長さの次の連なりが
+ * 閉じになる。閉じが無い連なりはそのまま残す。
+ */
+export function blankInlineCode(text) {
+  const n = text.length;
+  let chars = null; // 実際に空白化が必要になるまでコピーしない
+  const pending = new Map(); // 連なりの長さ -> 最も古い未対応の開始位置
+  let i = 0;
+  while (i < n) {
+    if (text[i] !== '`') {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < n && text[j] === '`') j++;
+    const len = j - i;
+    const open = pending.get(len);
+    if (open !== undefined) {
+      if (!chars) chars = text.split('');
+      for (let k = open; k < j; k++) chars[k] = ' ';
+      // 閉じた範囲の中にあった開きは無効になる
+      for (const [l, s] of pending) if (s >= open) pending.delete(l);
+    } else if (!pending.has(len)) {
+      pending.set(len, i);
+    }
+    i = j;
+  }
+  return chars ? chars.join('') : text;
 }
 
 /** 本文中の [[ ]] の受け入れパターン（W-09 の tokenizer と同じ形） */

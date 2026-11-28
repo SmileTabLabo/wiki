@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildGraph, extractWikiLinkTargets } from '../src/lib/graph';
+import { buildGraph, extractWikiLinkTargets, stripCodeSegments, blankInlineCode } from '../src/lib/graph';
 import type { PageEntry } from '../src/lib/content';
 
 function page(slug: string, collection: string, data: Record<string, any> = {}, body = ''): PageEntry {
@@ -72,6 +72,31 @@ describe('buildGraph', () => {
     expect(g.outLinks.get('a')).toEqual(['b']);
     expect(g.inLinks.get('c')).toBeUndefined();
     expect(extractWikiLinkTargets('~~~\n[[x]]\n~~~\n[[y]]')).toEqual(['y']);
+  });
+
+  it('インラインコードの対応付けは CommonMark の規則どおり（同じ長さ同士）', () => {
+    // 異なる長さの連なりは閉じにならない（先頭7文字が空白化される）
+    expect(blankInlineCode('``a`b`` [[x]]')).toBe(`${' '.repeat(7)} [[x]]`);
+    // 閉じのない連なりはそのまま残る
+    expect(blankInlineCode('`abc [[x]]')).toBe('`abc [[x]]');
+    // 対になったコードの中の [[ ]] は数えない
+    expect(extractWikiLinkTargets('`[[a]]` と [[b]]')).toEqual(['b']);
+    expect(stripCodeSegments('前 `[[a]]` 後')).toBe(`前 ${' '.repeat(7)} 後`);
+  });
+
+  it('閉じのない長いバッククォート連なりでも線形に終わる（M-4）', () => {
+    // 行頭に別の文字を置いてフェンスとして扱われないようにし、
+    // 9,999個の連なりの後に本文を続けた行を約100行入れる（最悪ケース）
+    const line = `x${'`'.repeat(9999)} [[target]]`;
+    const body = Array.from({ length: 100 }, () => line).join('\n本文のテキスト。\n');
+    const start = Date.now();
+    const targets = extractWikiLinkTargets(body);
+    const elapsed = Date.now() - start;
+    expect(elapsed).toBeLessThan(1000);
+    // 同じ長さの連なり同士が対になってコード範囲になる（CommonMark の規則）。
+    // 範囲の外にあるリンクは抽出される
+    expect(targets).toHaveLength(50);
+    expect(targets[0]).toBe('target');
   });
 
   it('10,000ページでもグラフ構築が速い', () => {

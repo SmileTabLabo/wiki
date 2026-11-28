@@ -8,7 +8,7 @@ import { normalizeText, shardKey } from '../src/lib/normalize.js';
 // @ts-ignore JS モジュール
 import { tokenize } from '../src/lib/tokenize.js';
 // @ts-ignore JS モジュール
-import { shardOf, scoreResults } from '../src/lib/search-core.js';
+import { fnv1a, shardOf, scoreResults } from '../src/lib/search-core.js';
 
 let out: string;
 let manifest: any;
@@ -45,6 +45,13 @@ describe('build-index の出力', () => {
     expect(manifest.hash).toMatch(/^[0-9a-f]{16}$/);
     expect(manifest.docCount).toBeGreaterThan(0);
     expect(manifest.sourceCommit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it('ファイルごとのハッシュ表は files.json に分離されている（M-6）', () => {
+    expect(manifest.files).toBeUndefined();
+    const files = readJson('files.json');
+    expect(files['manifest.json']).toBeUndefined();
+    expect(files['catgraph.json']).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('構造化候補: 型番で引ける', () => {
@@ -120,9 +127,11 @@ describe('よく出る語の除外（計画 R-12）', () => {
     const content = path.join(base, 'content/device');
     fs.mkdirSync(content, { recursive: true });
     for (let i = 0; i < 60; i++) {
+      // 全ページに出る語（共通）と、2割超〜5割以下に出る語（中頻度、20ページ=33%）
+      const mid = i < 20 ? '中頻度の語です。' : '';
       fs.writeFileSync(
         path.join(content, `p-${i}.md`),
-        `---\nname: ページ${i}\n---\n共通の定型文です。unique${i} です。\n`,
+        `---\nname: ページ${i}\n---\n共通の定型文です。unique${i} です。${mid}\n`,
       );
     }
     const emptyDist = path.join(base, 'dist');
@@ -157,6 +166,24 @@ describe('よく出る語の除外（計画 R-12）', () => {
       fs.readFileSync(path.join(out3, `t/${shardOf('unique0', manifest3.termShards)}.json`), 'utf-8'),
     );
     expect(shard2['unique0']).toBeTruthy();
+  });
+
+  it('除外語の転置リストは専用ファイル（x/）に保持され、その語だけで検索できる（M-3）', () => {
+    const hex = fnv1a('共通').toString(16);
+    const x = JSON.parse(fs.readFileSync(path.join(out3, `x/${hex}.json`), 'utf-8'));
+    const postings = x['共通'];
+    expect(postings).toBeTruthy();
+    expect(Object.keys(postings)).toHaveLength(60);
+    const hits = scoreResults([{ term: '共通', postings }], manifest3.docCount);
+    expect(hits).toHaveLength(60);
+  });
+
+  it('5割以下に出る語は除外されず転置リストに残る（M-3: 基準は2割から5割へ）', () => {
+    expect(manifest3.stopTerms).not.toContain('中頻');
+    const shard = JSON.parse(
+      fs.readFileSync(path.join(out3, `t/${shardOf('中頻', manifest3.termShards)}.json`), 'utf-8'),
+    );
+    expect(Object.keys(shard['中頻'] ?? {})).toHaveLength(20);
   });
 });
 

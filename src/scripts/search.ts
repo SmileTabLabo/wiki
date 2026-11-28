@@ -1,7 +1,7 @@
 // 全文検索ページ（W-18）。転置索引のシャードを取得し、
 // AND + tf-idf で並べ、DOM は textContent と <mark> 分割だけで作る。
 import { tokenize } from '../lib/tokenize.js';
-import { shardOf, scoreResults, capTerms } from '../lib/search-core.js';
+import { fnv1a, shardOf, scoreResults, capTerms } from '../lib/search-core.js';
 
 const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
 const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
@@ -38,6 +38,24 @@ function loadJson(path: string, hash: string): Promise<any> {
     fileCache.set(path, p);
   }
   return p;
+}
+
+/** よく出る語の転置リストは語ごとの専用ファイル（x/）にある（M-3） */
+async function loadStopPostings(term: string, hash: string): Promise<Record<string, number>> {
+  const hex = fnv1a(term).toString(16);
+  const head = await loadJson(`x/${hex}.json`, hash);
+  if (!head) return {};
+  if (typeof head.split === 'number') {
+    const parts = await Promise.all(
+      Array.from({ length: head.split as number }, (_, i) => loadJson(`x/${hex}.${i}.json`, hash)),
+    );
+    const merged: Record<string, number> = {};
+    for (const part of parts) {
+      if (part?.[term]) Object.assign(merged, part[term] as Record<string, number>);
+    }
+    return merged;
+  }
+  return (head[term] ?? {}) as Record<string, number>;
 }
 
 function excerptNodes(excerpt: string, tokens: string[]): Node[] {
@@ -84,24 +102,36 @@ async function runSearch(q: string) {
     status.textContent = '索引を読み込めませんでした。';
     return;
   }
-  // よく出る語（索引側で除外済み）は問い合わせからも外す（計画 R-12）
+  // よく出る語（文書の5割超）は通常の転置リストから外し、組み合わせ検索では
+  // 問い合わせからも外す（計画 R-12）。その語だけで検索された場合は、
+  // 語ごとの専用ファイル（x/）から遅延取得して検索する（M-3）
   const stop = new Set(manifest.stopTerms ?? []);
   const tokens = capped.used.filter((t) => !stop.has(t));
+  const stopTokens = capped.used.filter((t) => stop.has(t));
   const truncated = capped.truncated;
-  if (!tokens.length) {
+  let postingsList: { term: string; postings: Record<string, number> }[];
+  let usedTokens: string[];
+  if (tokens.length) {
+    postingsList = await Promise.all(
+      tokens.map(async (term) => {
+        const shard = await loadJson(`t/${shardOf(term, manifest.termShards)}.json`, manifest.hash);
+        return { term, postings: (shard?.[term] ?? {}) as Record<string, number> };
+      }),
+    );
+    usedTokens = tokens;
+  } else if (stopTokens.length) {
+    postingsList = await Promise.all(
+      stopTokens.map(async (term) => ({ term, postings: await loadStopPostings(term, manifest.hash) })),
+    );
+    usedTokens = stopTokens;
+  } else {
     status.textContent = 'ありふれた語だけでは検索できません。別の語と組み合わせて検索してください。';
     return;
   }
-  const postingsList = await Promise.all(
-    tokens.map(async (term) => {
-      const shard = await loadJson(`t/${shardOf(term, manifest.termShards)}.json`, manifest.hash);
-      return { term, postings: (shard?.[term] ?? {}) as Record<string, number> };
-    }),
-  );
   const hits = scoreResults(postingsList, manifest.docCount).slice(0, 20);
   if (!hits.length) {
     // 漢字1文字だけの問い合わせは bigram 索引ではほぼ一致しない（N-16）
-    const singleCjk = tokens.length === 1 && tokens[0].length === 1;
+    const singleCjk = usedTokens.length === 1 && usedTokens[0].length === 1;
     status.textContent = singleCjk
       ? '1文字では検索できません。2文字以上の言葉で検索してください。'
       : '一致するページはありません。';
@@ -132,7 +162,7 @@ async function runSearch(q: string) {
     article.appendChild(h3);
     if (doc?.[1]) {
       const p = document.createElement('p');
-      for (const node of excerptNodes(doc[1], tokens)) p.appendChild(node);
+      for (const node of excerptNodes(doc[1], usedTokens)) p.appendChild(node);
       article.appendChild(p);
     }
     results.appendChild(article);

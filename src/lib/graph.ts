@@ -28,7 +28,7 @@ export interface Graph {
 }
 
 // @ts-ignore JS モジュール（共有中核）
-export { extractWikiLinkTargets } from './graph-core.js';
+export { extractWikiLinkTargets, stripCodeSegments, blankInlineCode } from './graph-core.js';
 
 /**
  * 索引（グラフ）を一度だけ作る（W-06）。構築ロジックの正本は graph-core.js

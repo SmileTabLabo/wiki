@@ -1,0 +1,29 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { loadPages } from '../../../lib/content';
+import { backlinkPaths, BACKLINKS_PER_PAGE, type BacklinkPageProps } from '../../../lib/backlinkpages';
+import { reverseLinks } from '../../../lib/content';
+import { pageUrl } from '../../../lib/url.js';
+import { cleanText } from '../../../lib/slug.js';
+
+export function getStaticPaths() {
+  let maxPages = 1;
+  for (const p of loadPages()) {
+    const pages = Math.ceil(reverseLinks(p.slug, { directLimit: 0 }).directTotal / BACKLINKS_PER_PAGE);
+    if (pages > maxPages) maxPages = pages;
+  }
+  const out = [];
+  for (let n = 2; n <= maxPages; n++) out.push(...backlinkPaths(n));
+  return out;
+}
+
+type Props = BacklinkPageProps;
+const { page, assembled, links } = Astro.props;
+const name = cleanText(String(page.data.name ?? page.slug));
+---
+
+<BaseLayout title={`${name} の参照元`} slug={page.slug} collection={page.collection} links={links}>
+  <h1>{name}</h1>
+  <p><a href={pageUrl(page.slug)}>← {name}</a></p>
+  <Fragment set:html={assembled} />
+</BaseLayout>

@@ -94,13 +94,18 @@ function makeContent() {
       `| 電圧 | 3.3V |`,
       `| 状態 | {{ok}} |`,
       img,
+      // 中頻度（約33%）の語。除外基準（5割）には届かず転置リストに残る（M-3）
+      ...(i % 3 === 0 ? [`無線モジュールを搭載する。`] : []),
       `## 手順`,
       `シリアルコンソールへ接続し、ログを確認する（${i}）。`,
     ].join('\n');
+    // 関係フィールドの逆引きが規模でも効くよう、対象機器への関係を持たせる（M-3）
+    const targetDevice =
+      col === 'project' || col === 'technique' ? `target_device: device-${i - (i % 4)}\n` : '';
     const rel = `content/${col}/${slug}.md`;
     fs.writeFileSync(
       path.join(OUT, rel),
-      `---\nname: ${col} ${i} 型番X${i}\nmodel: X${i}\nmaker: ${maker}\ncategories: [${cat}]\n---\n${body}\n`,
+      `---\nname: ${col} ${i} 型番X${i}\nmodel: X${i}\nmaker: ${maker}\ncategories: [${cat}]\n${targetDevice}---\n${body}\n`,
     );
     pageFiles.push(rel);
   }

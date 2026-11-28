@@ -17,8 +17,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadContent, parseYamlText } from '../src/lib/load.js';
 import { resolveRedirects } from '../src/lib/redirects.js';
-import { buildGraphModel } from '../src/lib/graph-core.js';
-import { collectHistory, slugFromContentPath } from '../src/lib/gitlog-core.js';
+import { buildGraphModel, sortByName, pageDisplayName } from '../src/lib/graph-core.js';
+import { collectHistory, collectRedirectTimes, slugFromContentPath } from '../src/lib/gitlog-core.js';
 import { resolveMediaUrl, validateLedgerEntry } from '../src/lib/media-resolve.js';
 import { siteConfig } from '../site.config.mjs';
 import { siteHeaders } from './deploy/headers.mjs';
@@ -45,6 +45,8 @@ const RUN_TMP = `.build/run-${process.pid}`;
 const FILE_LIMIT = Number(process.env.FILE_LIMIT ?? 20000);
 const MEMBERS_PER_PAGE = 200;
 const RECENT_PER_PAGE = 50;
+/** 本体ページの逆引き表示上限（src/lib/content.ts の REVERSE_DIRECT_LIMIT と一致させる） */
+const REVERSE_LIMIT = 200;
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -144,7 +146,10 @@ function buildModel() {
   });
 
   // 最近の更新: 保持窓のコミットを行にし、古い側からチャンク化する（N-2）。
-  // 新しいコミットが増えても古いチャンクの指紋は変わらない。
+  // 新しいコミットが増えても古いチャンクの中身は変わらないが、出力先と
+  // ナビゲーション（n / 総数）は総ページ数に依存する。そのため指紋には
+  // 総ページ数も含める（M-1）。総数が変わると全チャンクが描画し直され、
+  // 50件の境目をまたいでもページのずれや欠けが起きない。
   const recentRowSig = (c) => {
     const changes = [];
     const seen = new Set();
@@ -165,12 +170,19 @@ function buildModel() {
       const chunk = oldestFirst.slice(i * RECENT_PER_PAGE, (i + 1) * RECENT_PER_PAGE);
       outputs.set(`recent:${i}`, {
         file: i === recentTotalChunks - 1 ? 'recent/index.html' : `recent/p/${recentTotalChunks - i}/index.html`,
-        fp: sha(`recent|${chunk.map(recentRowSig).join('\n')}`),
+        fp: sha(`recent|${recentTotalChunks}|${chunk.map(recentRowSig).join('\n')}`),
       });
     }
   } else {
-    const base = pages.filter((p) => p.data.updated).map((p) => `${p.slug}:${p.data.updated}`).sort().join('\n');
-    outputs.set('recent:0', { file: 'recent/index.html', fp: sha(`recent|${base}`) });
+    const updatedPages = pages.filter((p) => p.data.updated);
+    const base = updatedPages.map((p) => `${p.slug}:${p.data.updated}`).sort().join('\n');
+    const total = Math.max(1, Math.ceil(updatedPages.length / RECENT_PER_PAGE));
+    for (let i = 0; i < total; i++) {
+      outputs.set(`recent:${i}`, {
+        file: i === total - 1 ? 'recent/index.html' : `recent/p/${total - i}/index.html`,
+        fp: sha(`recent|${total}|${base}`),
+      });
+    }
   }
 
   for (const p of pages) {
@@ -224,24 +236,32 @@ function buildModel() {
       fp: sha([own, targetNames, inSig, twoHopSig, catNames, directSig, childrenSig, String(allCount), updated, mediaRefs].join('|')),
     });
 
-    // 参照元の全件一覧（上限を超えた場合のみ本体から誘導される）
-    if (inFrom.length) {
-      outputs.set(`backlinks:${p.slug}`, {
-        file: `${p.slug}/backlinks/index.html`,
-        fp: sha(`backlinks|${inSig}|${twoHopSig}`),
-      });
+    // 参照元の全件一覧: 本体ページから誘導されるのは直接の参照元が上限を
+    // 超えた場合だけなので、生成も同じ条件にする（M-2）。上限以下では
+    // 本体と同じ内容の重複ファイルになるため作らない。全件一覧も
+    // 上限ごとにページ分けし、ページごとに指紋を持つ。
+    if (inFrom.length > REVERSE_LIMIT) {
+      const totalPages = Math.ceil(inFrom.length / REVERSE_LIMIT);
+      for (let n = 1; n <= totalPages; n++) {
+        const slice = inFrom.slice((n - 1) * REVERSE_LIMIT, n * REVERSE_LIMIT);
+        const sliceSig = slice.map((f) => `${f}=${nameOf(f) ?? ''}`).join(',');
+        outputs.set(`backlinks:${p.slug}:${n}`, {
+          file: n === 1 ? `${p.slug}/backlinks/index.html` : `${p.slug}/backlinks/${n}/index.html`,
+          fp: sha(`backlinks|${sliceSig}|${n === 1 ? twoHopSig : ''}|${totalPages}`),
+        });
+      }
     }
 
     if (g.isCategory(p.slug)) {
-      const directSorted = [...direct].sort(
-        (a, b) => String(a.data.name ?? a.slug).localeCompare(String(b.data.name ?? b.slug), 'ja') || a.slug.localeCompare(b.slug),
-      );
+      // 並べ替えは描画側と共有の sortByName（cleanText 後の名称）を使う。
+      // 指紋側だけ生の名称で並べると、Cf 文字を含む名称で区切りがずれる（M-7）
+      const directSorted = sortByName(direct);
       const dPages = Math.max(1, Math.ceil(directSorted.length / MEMBERS_PER_PAGE));
       for (let n = 2; n <= dPages; n++) {
         const slice = directSorted.slice((n - 1) * MEMBERS_PER_PAGE, n * MEMBERS_PER_PAGE);
         outputs.set(`catpage:${p.slug}:${n}`, {
           file: `${p.slug}/p/${n}/index.html`,
-          fp: sha(`catpage|${slice.map((x) => `${x.slug}=${String(x.data.name ?? '')}`).join(',')}|${dPages}`),
+          fp: sha(`catpage|${slice.map((x) => `${x.slug}=${pageDisplayName(x)}`).join(',')}|${dPages}`),
         });
       }
       const all = g.allMembers(p.slug);
@@ -250,7 +270,7 @@ function buildModel() {
         const slice = all.slice((n - 1) * MEMBERS_PER_PAGE, n * MEMBERS_PER_PAGE);
         outputs.set(`catall:${p.slug}:${n}`, {
           file: n === 1 ? `${p.slug}/all/index.html` : `${p.slug}/all/${n}/index.html`,
-          fp: sha(`catall|${slice.map((x) => `${x.slug}=${String(x.data.name ?? '')}`).join(',')}|${aPages}`),
+          fp: sha(`catall|${slice.map((x) => `${x.slug}=${pageDisplayName(x)}`).join(',')}|${aPages}`),
         });
       }
     }
@@ -258,33 +278,20 @@ function buildModel() {
   return { pages, outputs, resolved };
 }
 
-/** 転送の作成日時（git blame の行ごとの committer-time）。取れなければ null */
+/**
+ * 転送の作成日時。取れなければ null。
+ * 毎ビルド git blame する代わりに、転送表を触ったコミットだけから
+ * 項目ごとの初出を求める（M-8、gitlog-core の collectRedirectTimes）。
+ */
 function redirectTimes() {
-  if (path.resolve(DATA_DIR) !== path.join(ROOT, 'data')) return null;
   const file = path.join(DATA_DIR, 'redirects.yaml');
   if (!fs.existsSync(file)) return null;
   try {
-    const out = execFileSync('git', ['blame', '--line-porcelain', '--', 'data/redirects.yaml'], {
+    return collectRedirectTimes({
       cwd: ROOT,
-      encoding: 'utf-8',
-      maxBuffer: 64 * 1024 * 1024,
+      file,
+      cacheFile: has('--check') ? undefined : path.join(CACHE_DIR, 'redirect-times.json'),
     });
-    const times = new Map(); // 行番号(1始まり) -> committer-time
-    let cur = null;
-    for (const line of out.split('\n')) {
-      const head = /^[0-9a-f]{40} \d+ (\d+) \d+$/.exec(line);
-      if (head) cur = Number(head[1]);
-      else if (line.startsWith('committer-time ') && cur != null) {
-        times.set(cur, Number(line.slice('committer-time '.length)));
-      }
-    }
-    const bySlug = new Map();
-    const lines = fs.readFileSync(file, 'utf-8').split('\n');
-    lines.forEach((line, i) => {
-      const m = /^([a-z0-9]+(?:-[a-z0-9]+)*):/.exec(line);
-      if (m && times.has(i + 1)) bySlug.set(m[1], times.get(i + 1));
-    });
-    return bySlug;
   } catch {
     return null;
   }
@@ -292,7 +299,7 @@ function redirectTimes() {
 
 function writeSiteExtras(distDir, resolved) {
   fs.writeFileSync(path.join(distDir, '_headers'), siteHeaders());
-  // _redirects は新しい改名を優先する（N-23）。作成日時は git blame から取る
+  // _redirects は新しい改名を優先する（N-23）。作成日時は転送表の履歴から取る
   const times = redirectTimes();
   const entries = [...resolved.entries()];
   if (times) {

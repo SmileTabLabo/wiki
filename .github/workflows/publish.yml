@@ -41,6 +41,10 @@ jobs:
           restore-keys: |
             publish-
       - name: ビルド
+        env:
+          # メディア台帳の大きさ取得を API 経路にする（M-5）。
+          # blob:none クローンでの git ls-tree は blob の遅延取得を招く
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/build.mjs ${{ inputs.full && '--full' || '' }}
       - name: インライン検査
         run: node scripts/check-inline.mjs dist
@@ -111,9 +115,13 @@ jobs:
           restore-keys: |
             publish-
       - name: 差分ビルド（現状の再現）
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/build.mjs
       - name: 全ビルドとの照合
         id: verify
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if node scripts/build.mjs --verify-against dist; then
             echo "mismatch=false" >> "$GITHUB_OUTPUT"

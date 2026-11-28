@@ -15,8 +15,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { tokenize } from '../src/lib/tokenize.js';
-import { shardOf, scoreResults } from '../src/lib/search-core.js';
-import { normalizeText, registrationKeys } from '../src/lib/normalize.js';
+import { fnv1a, shardOf, scoreResults } from '../src/lib/search-core.js';
+import { queryKeys } from '../src/lib/normalize.js';
 
 const args = process.argv.slice(2);
 const val = (name, def) => {
@@ -87,19 +87,21 @@ function searchTransfer(searchDir) {
   const manifest = JSON.parse(fs.readFileSync(path.join(searchDir, 'manifest.json'), 'utf-8'));
   const stop = new Set(manifest.stopTerms ?? []);
   const manifestPath = path.join(searchDir, 'manifest.json');
-  // 構造化候補: 代表クエリ「X100 型番」で引く s/ シャード
-  const suggestKeys = new Set();
-  for (const k of registrationKeys('X100')) suggestKeys.add(k);
+  // 構造化候補: 代表クエリ「X100」で引く s/ シャード。
+  // 問い合わせキーは queryKeys（3文字キー）で測る（M-6）
   let suggest = fileSize(manifestPath);
   let suggestGz = gzipSize(manifestPath);
-  for (const k of suggestKeys) {
+  for (const k of queryKeys('X100')) {
     for (const f of shardFiles(searchDir, `s/${k}.json`)) {
       suggest += fileSize(f);
       suggestGz += gzipSize(f);
     }
   }
-  // 全文検索: 代表クエリ「シリアルコンソール」の t/ シャード＋上位20件の d/ シャード
-  const tokens = [...new Set(tokenize('シリアルコンソール'))].filter((t) => !stop.has(t));
+  // 全文検索の代表クエリは、転置リストを実際に取得する語で測る（M-3）。
+  // 「基板」はフィクスチャの約1割のページに出る語。
+  // （旧代表クエリ「シリアルコンソール」は全ページに出る除外語だけで
+  // できており、転置リストを1件も取得しない測り方になっていた）
+  const tokens = [...new Set(tokenize('基板'))].filter((t) => !stop.has(t));
   let full = fileSize(manifestPath);
   let fullGz = gzipSize(manifestPath);
   const postingsList = [];
@@ -120,7 +122,38 @@ function searchTransfer(searchDir) {
     full += fileSize(path.join(searchDir, 'd', `${n}.json`));
     fullGz += gzipSize(path.join(searchDir, 'd', `${n}.json`));
   }
-  return { suggest, suggestGz, full, fullGz, hits: hits.length };
+  // 除外語だけのクエリ（「シリアルコンソール」）: クライアントは語ごとの
+  // 専用ファイル（x/）を取得して検索する（M-3）。その転送量も測る
+  const stopTokens = [...new Set(tokenize('シリアルコンソール'))].filter((t) => stop.has(t));
+  let stopOnly = fileSize(manifestPath);
+  let stopOnlyGz = gzipSize(manifestPath);
+  const stopPostings = [];
+  for (const term of stopTokens) {
+    const hex = fnv1a(term).toString(16);
+    const merged = {};
+    for (const f of shardFiles(searchDir, `x/${hex}.json`)) {
+      stopOnly += fileSize(f);
+      stopOnlyGz += gzipSize(f);
+      try {
+        const j = JSON.parse(fs.readFileSync(f, 'utf-8'));
+        if (j?.[term]) Object.assign(merged, j[term]);
+      } catch {
+        /* 分割ヘッダ等 */
+      }
+    }
+    stopPostings.push({ term, postings: merged });
+  }
+  const stopHits = scoreResults(stopPostings, manifest.docCount).slice(0, 20);
+  const stopDocShards = new Set(stopHits.map((h) => shardOf(h.slug, manifest.docShards)));
+  for (const n of stopDocShards) {
+    stopOnly += fileSize(path.join(searchDir, 'd', `${n}.json`));
+    stopOnlyGz += gzipSize(path.join(searchDir, 'd', `${n}.json`));
+  }
+  return {
+    suggest, suggestGz, full, fullGz, hits: hits.length,
+    stopOnly, stopOnlyGz, stopHits: stopHits.length,
+    fetchedPostings: postingsList.reduce((a, p) => a + Object.keys(p.postings).length, 0),
+  };
 }
 
 const rows = [];
@@ -175,12 +208,14 @@ for (const scale of SCALES) {
     suggestGzBytes: transfer.suggestGz,
     fulltextBytes: transfer.full,
     fulltextGzBytes: transfer.fullGz,
+    stopOnlyBytes: transfer.stopOnly,
+    stopOnlyGzBytes: transfer.stopOnlyGz,
     mediaCount,
     warn,
   };
   rows.push(row);
   console.log(
-    `[measure] ${scale} ページ（コミット ${commits}）: 全ビルド ${(fullMs / 1000).toFixed(1)}s、差分1ページ ${(diffMs / 1000).toFixed(1)}s、差分カテゴリ名 ${(catMs / 1000).toFixed(1)}s、dist ${dist.files} ファイル/${(dist.bytes / 1024 / 1024).toFixed(1)}MB、検索 ${search.files} ファイル/${(search.bytes / 1024 / 1024).toFixed(1)}MB（最大 ${(search.maxFile / 1024).toFixed(1)}KB）、最大ページ ${(dist.maxHtml / 1024).toFixed(1)}KB、検索転送 候補 ${(transfer.suggest / 1024).toFixed(1)}KB（gzip ${(transfer.suggestGz / 1024).toFixed(1)}KB）/ 全文 ${(transfer.full / 1024).toFixed(1)}KB（gzip ${(transfer.fullGz / 1024).toFixed(1)}KB）${warn}`,
+    `[measure] ${scale} ページ（コミット ${commits}）: 全ビルド ${(fullMs / 1000).toFixed(1)}s、差分1ページ ${(diffMs / 1000).toFixed(1)}s、差分カテゴリ名 ${(catMs / 1000).toFixed(1)}s、dist ${dist.files} ファイル/${(dist.bytes / 1024 / 1024).toFixed(1)}MB、検索 ${search.files} ファイル/${(search.bytes / 1024 / 1024).toFixed(1)}MB（最大 ${(search.maxFile / 1024).toFixed(1)}KB）、最大ページ ${(dist.maxHtml / 1024).toFixed(1)}KB、検索転送 候補 ${(transfer.suggest / 1024).toFixed(1)}KB（gzip ${(transfer.suggestGz / 1024).toFixed(1)}KB）/ 全文 ${(transfer.full / 1024).toFixed(1)}KB（gzip ${(transfer.fullGz / 1024).toFixed(1)}KB、転置 ${transfer.fetchedPostings} 件）/ 除外語のみ ${(transfer.stopOnly / 1024).toFixed(1)}KB（gzip ${(transfer.stopOnlyGz / 1024).toFixed(1)}KB）${warn}`,
   );
   fs.rmSync(tmp, { recursive: true, force: true });
 }
@@ -191,11 +226,11 @@ if (REPORT) {
   const lines = [
     `# 計測結果（${new Date().toISOString()}）`,
     '',
-    '| ページ数 | コミット数 | 全ビルド | 差分（1ページ変更） | 差分（カテゴリ名称変更） | dist ファイル数 | dist 総量 | 検索ファイル数 | 検索総量 | 検索最大ファイル | 最大ページ | 最大カテゴリページ | 検索転送（候補） | 検索転送（候補・gzip） | 検索転送（全文） | 検索転送（全文・gzip） | メディア件数 |',
-    '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+    '| ページ数 | コミット数 | 全ビルド | 差分（1ページ変更） | 差分（カテゴリ名称変更） | dist ファイル数 | dist 総量 | 検索ファイル数 | 検索総量 | 検索最大ファイル | 最大ページ | 最大カテゴリページ | 検索転送（候補） | 検索転送（候補・gzip） | 検索転送（全文） | 検索転送（全文・gzip） | 検索転送（除外語のみ） | 検索転送（除外語のみ・gzip） | メディア件数 |',
+    '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
     ...rows.map(
       (r) =>
-        `| ${r.pagesTotal} | ${r.commits} | ${(r.fullMs / 1000).toFixed(1)}s | ${(r.diffMs / 1000).toFixed(1)}s | ${(r.catMs / 1000).toFixed(1)}s | ${r.distFiles} | ${mb(r.distBytes)} | ${r.searchFiles} | ${mb(r.searchBytes)} | ${kb(r.searchMaxFile)} | ${kb(r.maxHtml)} | ${kb(r.maxCategoryHtml)} | ${kb(r.suggestBytes)} | ${kb(r.suggestGzBytes)} | ${kb(r.fulltextBytes)} | ${kb(r.fulltextGzBytes)} | ${r.mediaCount} |`,
+        `| ${r.pagesTotal} | ${r.commits} | ${(r.fullMs / 1000).toFixed(1)}s | ${(r.diffMs / 1000).toFixed(1)}s | ${(r.catMs / 1000).toFixed(1)}s | ${r.distFiles} | ${mb(r.distBytes)} | ${r.searchFiles} | ${mb(r.searchBytes)} | ${kb(r.searchMaxFile)} | ${kb(r.maxHtml)} | ${kb(r.maxCategoryHtml)} | ${kb(r.suggestBytes)} | ${kb(r.suggestGzBytes)} | ${kb(r.fulltextBytes)} | ${kb(r.fulltextGzBytes)} | ${kb(r.stopOnlyBytes)} | ${kb(r.stopOnlyGzBytes)} | ${r.mediaCount} |`,
     ),
     '',
   ];

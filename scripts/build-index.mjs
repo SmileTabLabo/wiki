@@ -249,14 +249,22 @@ function main() {
       inverted.get(term).set(doc.slug, n);
     }
   }
-  // よく出る語の除外（計画 R-12）: 文書の2割超に出る語は転置リストに入れない。
-  // 識別力がないうえ、1語で巨大な転置リストになり転送量を押し上げる。
+  // よく出る語の扱い（計画 R-12 / M-3）: 文書の5割超に出る語は通常の転置
+  // リスト（t/）に入れず、語ごとの専用ファイル（x/）に分けて保持する。
+  // 識別力が低く1語で巨大になるためだが、その語だけで検索された場合は
+  // クライアントが x/ を遅延取得して検索できる（テンプレート共通見出し等）。
+  // 基準は上限を満たすのに必要な最小限として5割にした（旧2割では
+  // 一般的な語まで落ちていた）。
   const stopTerms = new Set();
   if (docs.length >= 50) {
     for (const [term, postings] of inverted) {
-      if (postings.size > docs.length * 0.2) stopTerms.add(term);
+      if (postings.size > docs.length * 0.5) stopTerms.add(term);
     }
-    for (const term of stopTerms) inverted.delete(term);
+    for (const term of stopTerms) {
+      const postings = inverted.get(term);
+      inverted.delete(term);
+      put(`x/${fnv1a(term).toString(16)}.json`, { [term]: Object.fromEntries(postings) });
+    }
   }
 
   let totalBytes = 0;
@@ -288,7 +296,7 @@ function main() {
   // s/ names/ idx/ backlinks/ redirects/ のうち上限を超えるものは、
   // 本体を {"split": N} にし、中身を <名前>.<番号>.json へ分ける。
   const SPLIT_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024);
-  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers)\//.test(rel));
+  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers|x)\//.test(rel));
   for (const rel of splitTargets) {
     const content = files.get(rel);
     if (Buffer.byteLength(content) <= SPLIT_LIMIT) continue;
@@ -320,6 +328,10 @@ function main() {
   }
 
   // ---- manifest ----
+  // クライアントが最初に取る manifest.json は小さく保ち（hash・シャード数・
+  // 除外語だけ）、ファイルごとのハッシュ表は files.json に分ける（M-6）。
+  // ファイル数に比例して manifest が膨らみ、ページ移動のたびに取り直す
+  // 初回取得が重くなるのを防ぐ。
   const fileHashes = {};
   for (const [rel, content] of files) fileHashes[rel] = sha256(content);
   const hash = sha256(
@@ -334,9 +346,10 @@ function main() {
     termShards,
     docShards,
     stopTerms: [...stopTerms].sort(),
-    files: fileHashes,
   };
   files.set('manifest.json', JSON.stringify(manifest));
+  // キー順を固定し、生成順に依らずバイト一致させる（差分ビルドとの照合のため）
+  files.set('files.json', JSON.stringify(Object.fromEntries(Object.entries(fileHashes).sort(([a], [b]) => (a < b ? -1 : 1)))));
   files.set('_headers', searchHeaders());
 
   // ---- 増分書き出し: 変わったファイルだけ書き、消えたファイルは消す（N-7） ----

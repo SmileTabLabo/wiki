@@ -1,0 +1,83 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+/**
+ * 参照元の全件一覧（M-2）。
+ * 生成は「直接の参照元が上限（200件）を超えたページ」だけ。
+ * 全件一覧も上限ごとにページ分けされる。
+ */
+
+let root: string;
+let dist: string;
+
+const LINKERS = 201;
+
+beforeAll(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-backlinks-'));
+  const content = path.join(root, 'content');
+  fs.mkdirSync(path.join(content, 'device'), { recursive: true });
+  fs.mkdirSync(path.join(content, 'project'), { recursive: true });
+  fs.writeFileSync(path.join(content, 'device/hub.md'), '---\nname: ハブ機\n---\n中心の機器。\n');
+  fs.writeFileSync(path.join(content, 'device/low.md'), '---\nname: 小規模機\n---\n参照元が1件だけ。\n');
+  for (let i = 0; i < LINKERS; i++) {
+    fs.writeFileSync(
+      path.join(content, `project/linker-${i}.md`),
+      `---\nname: 参照プロジェクト${i}\ntarget_device: hub\n---\nハブ機を使う。\n`,
+    );
+  }
+  fs.writeFileSync(
+    path.join(content, 'project/one.md'),
+    '---\nname: 唯一の参照\ntarget_device: low\n---\n小規模機を使う。\n',
+  );
+  const dataDir = path.join(root, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'redirects.yaml'), '# 転送なし\n');
+  const manifest = path.join(root, 'media-manifest.json');
+  fs.writeFileSync(manifest, JSON.stringify({ version: 1, repos: {}, byHash: {} }));
+  dist = path.join(root, 'dist');
+  execFileSync('node', ['scripts/build.mjs', '--skip-media', '--full'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      CONTENT_DIR: content,
+      DATA_DIR: dataDir,
+      STL_MEDIA_MANIFEST: manifest,
+      STL_DIST_DIR: dist,
+      STL_CACHE_DIR: path.join(root, 'cache'),
+      STL_SEARCH_OUT: path.join(root, 'search'),
+    },
+    encoding: 'utf-8',
+    timeout: 600000,
+  });
+}, 600000);
+
+afterAll(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+const read = (rel: string) => fs.readFileSync(path.join(dist, rel), 'utf-8');
+const countItems = (html: string) => (html.match(/\/linker-\d+\//g) ?? []).length;
+
+describe('参照元の全件一覧（M-2）', () => {
+  it('上限を超えたページだけ生成され、上限ごとにページ分けされる', () => {
+    const p1 = read('hub/backlinks/index.html');
+    expect(p1).toContain('このページを関連に持つページ（201件）');
+    expect(countItems(p1)).toBe(200);
+    expect(p1).toContain('1 / 2');
+    const p2 = read('hub/backlinks/2/index.html');
+    expect(countItems(p2)).toBe(1);
+    expect(p2).toContain('2 / 2');
+  });
+
+  it('上限以下のページには全件一覧が生成されない', () => {
+    expect(fs.existsSync(path.join(dist, 'low/backlinks/index.html'))).toBe(false);
+  });
+
+  it('本体ページは上限超えのときだけ全件一覧へ誘導する', () => {
+    expect(read('hub/index.html')).toContain('参照元の一覧（全201件）');
+    expect(read('low/index.html')).not.toContain('参照元の一覧');
+  });
+});

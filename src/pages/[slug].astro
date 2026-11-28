@@ -15,7 +15,7 @@ import { getGraph, CATEGORY_COLLECTIONS } from '../lib/graph';
 import {
   directMembersHtml, childCategoriesHtml, paginationNavHtml, headLinksFor,
 } from '../lib/categorypage';
-import { pageUrl, allMembersUrl } from '../lib/url.js';
+import { pageUrl, allMembersUrl, backlinksUrl } from '../lib/url.js';
 import { cleanText } from '../lib/slug.js';
 import { shouldRender } from '../lib/renderlist';
 
@@ -71,7 +71,7 @@ if (revDirect.length || revIndirect.length) {
   ].join('');
   // 直接の参照元が上限を超える場合は全件一覧へ誘導する（N-14）
   const more = rev.truncated
-    ? `<p><a href="${pageUrl(page.slug)}backlinks/">参照元の一覧（全${rev.directTotal}件）</a></p>`
+    ? `<p><a href="${backlinksUrl(page.slug)}">参照元の一覧（全${rev.directTotal}件）</a></p>`
     : '';
   reverseHtml = `<h2 id="逆引き"${sysAttr}>このページを関連に持つページ</h2><ul>${items}</ul>${more}`;
   toc.push({ depth: 2, text: 'このページを関連に持つページ', id: '逆引き' });

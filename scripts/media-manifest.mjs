@@ -2,8 +2,13 @@
  * メディア台帳の生成（W-14）。
  * メディアリポジトリ（wiki-media-<16進1桁>）を走査し、.cache/media.json を作る。
  * 取得は `git clone --filter=blob:none --no-checkout`（作業ツリーを持たない、N-8）。
- * サイズは GitHub API の git/trees（1リポジトリ1回）から得て、
- * 使えない場合は `git ls-tree -l` に落とす。
+ * サイズは GitHub API の git/trees（1リポジトリ1回）から得る。
+ * blob:none クローンに対して `git ls-tree -l` を使うと blob の遅延取得が
+ * 走りキャッシュが際限なく太るため、リモート取得では API が使えない
+ * 場合は失敗させる（M-5）。ls-tree へのフォールバックは、blob を全部
+ * 持つローカルリポジトリ（MEDIA_REPOS_DIR）の場合だけに限る。
+ * クローン置き場は .cache の外（.media-repos）にし、Actions のキャッシュ
+ * 対象に含めない（M-5）。環境変数 STL_MEDIA_CLONE_DIR で変更できる。
  * 取得元: 環境変数 MEDIA_REPOS_DIR があればその配下のローカルリポジトリ。
  * リポジトリ自体が無い（U-1 未実施）のは失敗ではないが、存在するリポジトリの
  * 走査に失敗した場合は、CI では終了コード 1 で失敗させる（B-11）。
@@ -16,7 +21,7 @@ import { siteConfig } from '../site.config.mjs';
 const ROOT = process.cwd();
 const CACHE_DIR = path.resolve(ROOT, process.env.STL_CACHE_DIR ?? '.cache');
 const CACHE_FILE = path.join(CACHE_DIR, 'media.json');
-const CLONE_DIR = path.join(CACHE_DIR, 'media-repos');
+const CLONE_DIR = path.resolve(ROOT, process.env.STL_MEDIA_CLONE_DIR ?? '.media-repos');
 const DIGITS = '0123456789abcdef'.split('');
 const PATH_RE = /^([0-9a-f]{2})\/([0-9a-f]{64})\.([a-z0-9]{2,5})$/;
 const IS_CI = !!process.env.CI;
@@ -25,19 +30,19 @@ function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 });
 }
 
-/** リポジトリを用意し { dir, head } を返す。リポジトリが無ければ null */
+/** リポジトリを用意し { dir, head, local } を返す。リポジトリが無ければ null */
 function repoDir(digit, full) {
   const local = process.env.MEDIA_REPOS_DIR;
   if (local) {
     const dir = path.join(local, `wiki-media-${digit}`);
     if (!fs.existsSync(path.join(dir, '.git'))) return null;
-    return { dir, head: git(dir, ['rev-parse', 'HEAD']).trim() };
+    return { dir, head: git(dir, ['rev-parse', 'HEAD']).trim(), local: true };
   }
   const dir = path.join(CLONE_DIR, digit);
   if (fs.existsSync(path.join(dir, '.git'))) {
     git(dir, ['fetch', '--quiet', 'origin']);
     const head = git(dir, ['rev-parse', 'origin/HEAD']).trim();
-    return { dir, head };
+    return { dir, head, local: false };
   }
   fs.mkdirSync(CLONE_DIR, { recursive: true });
   try {
@@ -45,7 +50,7 @@ function repoDir(digit, full) {
   } catch {
     return null; // リポジトリがまだ無い（U-1 のユーザー作業待ち）
   }
-  return { dir, head: git(dir, ['rev-parse', 'HEAD']).trim() };
+  return { dir, head: git(dir, ['rev-parse', 'HEAD']).trim(), local: false };
 }
 
 /** サイズ表（パス → バイト数）を GitHub API の tree から得る。失敗時は null */
@@ -69,10 +74,10 @@ async function sizesFromApi(full, head) {
   return sizes;
 }
 
-function scanRepo(dir, head, sizes) {
+function scanRepo(dir, head, sizes, local = false) {
   // 初出コミット: 新しい順に走査し、上書きしていくことで最古が残る
   const firstAdd = new Map();
-  const log = git(dir, ['log', '--diff-filter=A', '--format=@@@%H', '--name-only', head]);
+  const log = git(dir, ['log', '--no-renames', '--diff-filter=A', '--format=@@@%H', '--name-only', head]);
   let current = '';
   for (const line of log.split('\n')) {
     if (line.startsWith('@@@')) current = line.slice(3).trim();
@@ -83,7 +88,8 @@ function scanRepo(dir, head, sizes) {
     for (const [p, size] of Object.entries(sizes)) {
       files[p] = { size, commit: firstAdd.get(p) ?? head };
     }
-  } else {
+  } else if (local) {
+    // ローカルリポジトリは blob を全部持つため遅延取得は起きない
     const tree = git(dir, ['ls-tree', '-r', '-l', head]);
     for (const line of tree.split('\n')) {
       if (!line.trim()) continue;
@@ -91,6 +97,9 @@ function scanRepo(dir, head, sizes) {
       if (!m) continue;
       files[m[2]] = { size: Number(m[1]), commit: firstAdd.get(m[2]) ?? head };
     }
+  } else {
+    // blob:none クローンで ls-tree すると blob の遅延取得が走る（M-5）
+    throw new Error('サイズ取得に GitHub API を使えませんでした（GITHUB_TOKEN / GH_TOKEN が必要）');
   }
   return { head, files };
 }
@@ -123,7 +132,7 @@ async function main() {
         repos[full] = cache.repos[full];
       } else {
         const sizes = await sizesFromApi(full, prepared.head);
-        repos[full] = scanRepo(prepared.dir, prepared.head, sizes);
+        repos[full] = scanRepo(prepared.dir, prepared.head, sizes, prepared.local);
       }
     } catch (e) {
       failures.push(`${full}: 走査に失敗: ${e.message}`);

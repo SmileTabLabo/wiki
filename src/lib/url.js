@@ -26,6 +26,12 @@ export function recentUrl(page = 1) {
   return `${BASE}recent/`;
 }
 
+/** 参照元の全件一覧の URL（2ページ目以降は /backlinks/<n>/） */
+export function backlinksUrl(slug, page = 1) {
+  if (page > 1) return `${BASE}${enc(slug)}/backlinks/${page}/`;
+  return `${BASE}${enc(slug)}/backlinks/`;
+}
+
 /** サイト内の静的アセット（先頭の / は付けない） */
 export function assetUrl(p) {
   return `${BASE}${String(p).replace(/^\/+/, '')}`;
