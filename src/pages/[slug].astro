@@ -5,6 +5,7 @@ import {
   childCategories, categoryMembers, reverseLinks, type PageEntry,
 } from '../lib/content';
 import { renderMarkdown } from '../lib/render';
+import { pageUpdatedStr } from '../lib/gitlog';
 import { infoboxHtml, statusTableHtml } from '../lib/infobox';
 
 export function getStaticPaths() {
@@ -83,7 +84,7 @@ if (page) {
 
   const catSlugs = page.collection === 'category' ? asArray(page.data.parents) : asArray(page.data.categories);
   categories = catSlugs.map((s: any) => ({ slug: String(s), name: pageName(String(s)) ?? String(s) }));
-  updated = updatedStr(page);
+  updated = pageUpdatedStr(page);
 }
 ---
 {redirectTo && (

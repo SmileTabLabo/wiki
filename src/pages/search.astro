@@ -1,0 +1,32 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+<BaseLayout title="検索">
+  <h1>全文検索</h1>
+  <div id="search"></div>
+  <script is:inline>
+    window.addEventListener('DOMContentLoaded', function () {
+      var s = document.createElement('script');
+      s.src = '/pagefind/pagefind-ui.js';
+      s.onload = function () {
+        if (!window.PagefindUI) return;
+        new window.PagefindUI({ element: '#search', showSubResults: true });
+        // ?q= があれば初期検索語として実行する
+        var q = new URLSearchParams(location.search).get('q');
+        if (q) {
+          var tryFill = function (n) {
+            var input = document.querySelector('#search input[type="text"], #search input:not([type])');
+            if (input) {
+              input.value = q;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            } else if (n > 0) {
+              setTimeout(function () { tryFill(n - 1); }, 100);
+            }
+          };
+          tryFill(20);
+        }
+      };
+      document.body.appendChild(s);
+    });
+  </script>
+</BaseLayout>

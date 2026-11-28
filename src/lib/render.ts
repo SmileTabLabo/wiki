@@ -1,5 +1,6 @@
 import { Marked } from 'marked';
 import { pageExists, pageName } from './content';
+import { sanitize } from './sanitize';
 
 const marked = new Marked({ gfm: true, breaks: false });
 
@@ -197,6 +198,9 @@ export function renderMarkdown(body: string): RenderedPage {
       .join('');
     html += `<div class="footnotes"><hr /><ol>${items}</ol></div>`;
   }
+
+  // 制限付き HTML のサニタイズ（仕様6章）。自前生成分も含め最終出力に一律適用する
+  html = sanitize(html);
 
   return { html, toc };
 }

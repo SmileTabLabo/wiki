@@ -5,8 +5,9 @@
   "main": "index.js",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && pagefind --site dist",
-    "preview": "astro preview"
+    "build": "astro build && node scripts/build-search.mjs",
+    "preview": "astro preview",
+    "verify-search": "node scripts/verify-search.mjs"
   },
   "keywords": [],
   "author": "yuma shimizu",
@@ -15,9 +16,11 @@
     "astro": "^7.4.13",
     "gray-matter": "^4.0.3",
     "js-yaml": "^5.5.0",
-    "marked": "^18.3.0"
+    "marked": "^18.3.0",
+    "sanitize-html": "^2.18.2"
   },
   "devDependencies": {
+    "@types/sanitize-html": "^2.16.2",
     "pagefind": "^1.6.0"
   }
 }

@@ -1,13 +1,11 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { loadPages, updatedStr, asArray } from '../lib/content';
+import { loadPages } from '../lib/content';
+import { recentChanges } from '../lib/gitlog';
 
 const pages = loadPages();
 const categories = pages.filter((p) => p.collection === 'category' && !p.virtual);
-const recent = pages
-  .filter((p) => p.data.updated)
-  .sort((a, b) => updatedStr(b).localeCompare(updatedStr(a)))
-  .slice(0, 10);
+const recent = recentChanges(10);
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -25,26 +23,16 @@ function esc(s: string): string {
 
   <h2>最近のページ</h2>
   <ul>
-    {recent.map((p) => (
+    {recent.map((r) => (
       <li>
-        <a href={`/${p.slug}/`}>{esc(String(p.data.name ?? p.slug))}</a>
-        <span>（{updatedStr(p)}）</span>
+        <a href={`/${r.slug}/`}>{esc(r.name)}</a>
+        <span>（{r.date}）</span>
+        {r.message && <span> {esc(r.message)}</span>}
       </li>
     ))}
   </ul>
+  <p><a href="/recent/">最近の更新をすべて見る</a></p>
 
-  <div id="fulltext-search">
-    <h2>全文検索</h2>
-    <div id="search"></div>
-  </div>
-  <script is:inline>
-    window.addEventListener('DOMContentLoaded', function () {
-      var s = document.createElement('script');
-      s.src = '/pagefind/pagefind-ui.js';
-      s.onload = function () {
-        if (window.PagefindUI) new window.PagefindUI({ element: '#search', showSubResults: true });
-      };
-      document.body.appendChild(s);
-    });
-  </script>
+  <h2>全文検索</h2>
+  <p><a href="/search/">全文検索ページ</a>で本文から検索できます。</p>
 </BaseLayout>
