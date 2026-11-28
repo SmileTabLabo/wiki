@@ -1,0 +1,12 @@
+# 20MB を超えるファイル等の台帳（W-14）。
+# メディアリポジトリ + jsDelivr で配信できないファイルをここに登録する。
+# location: r2 のとき key は R2 のオブジェクトキー、raw のとき key は repo 内のパス。
+# 例:
+# files:
+#   - sha256: <64桁16進>
+#     ext: zip
+#     size: 30000000
+#     name: 表示名
+#     location: r2
+#     key: files/<sha256>.zip
+files: []

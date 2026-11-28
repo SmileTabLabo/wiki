@@ -28,7 +28,7 @@ export const mediaWarnings: string[] = [];
 
 export function loadMediaManifest(): Manifest | null {
   if (manifestCache !== undefined) return manifestCache;
-  const file = path.join(process.cwd(), '.cache/media.json');
+  const file = process.env.STL_MEDIA_MANIFEST ?? path.join(process.cwd(), '.cache/media.json');
   try {
     manifestCache = JSON.parse(fs.readFileSync(file, 'utf-8')) as Manifest;
   } catch {
@@ -39,6 +39,7 @@ export function loadMediaManifest(): Manifest | null {
 
 export function invalidateMediaCache(): void {
   manifestCache = undefined;
+  ledgerCache = undefined;
 }
 
 interface LedgerEntry {
@@ -57,7 +58,7 @@ let ledgerCache: Map<string, LedgerEntry> | undefined;
 export function loadFilesLedger(): Map<string, LedgerEntry> {
   if (ledgerCache) return ledgerCache;
   ledgerCache = new Map();
-  const file = path.join(process.cwd(), 'data/files.yaml');
+  const file = process.env.STL_FILES_LEDGER ?? path.join(process.cwd(), 'data/files.yaml');
   try {
     const doc = parseDocument(fs.readFileSync(file, 'utf-8'), {
       schema: 'core',

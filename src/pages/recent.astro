@@ -1,22 +1,12 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { recentChanges } from '../lib/gitlog';
+import { recentPage } from '../lib/gitlog';
+import { recentListHtml, recentNavHtml } from '../lib/recentlist';
 
-const recent = recentChanges(50);
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
+const { rows, totalPages } = recentPage(1);
+const html = recentListHtml(rows) + recentNavHtml(1, totalPages);
 ---
 <BaseLayout title="最近の更新">
   <h1>最近の更新</h1>
-  <p>git 履歴から生成した最近の更新一覧です（新しい順）。</p>
-  <ul>
-    {recent.map((r) => (
-      <li>
-        <a href={`/${r.slug}/`}>{esc(r.name)}</a>
-        <span>（{r.date}）</span>
-        {r.message && <span> {esc(r.message)}</span>}
-      </li>
-    ))}
-  </ul>
+  <Fragment set:html={html} />
 </BaseLayout>

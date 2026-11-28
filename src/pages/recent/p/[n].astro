@@ -1,0 +1,18 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { recentPage } from '../../../lib/gitlog';
+import { recentListHtml, recentNavHtml, recentSubPaths } from '../../../lib/recentlist';
+
+export function getStaticPaths() {
+  return recentSubPaths();
+}
+
+interface Props { n: number }
+const { n } = Astro.props;
+const { rows, totalPages } = recentPage(n);
+const html = recentListHtml(rows) + recentNavHtml(n, totalPages);
+---
+<BaseLayout title={`最近の更新（${n}ページ目）`}>
+  <h1>最近の更新</h1>
+  <Fragment set:html={html} />
+</BaseLayout>
