@@ -202,8 +202,14 @@ function parseRedirectEntries(text) {
  * 毎ビルド git blame するとコストが履歴の長さに比例して増えるため、
  * 転送表を触ったコミットだけを git log で集め、各版の内容と現在の表を
  * 突き合わせて、項目が現れた（または転送先が変わった）コミットの日時を
- * その項目の日時とする。結果は cacheFile にキャッシュし、転送表を触った
- * 最新コミットとファイル内容が変わらなければ再計算しない。
+ * その項目の日時とする。結果は cacheFile にキャッシュする。
+ *
+ * 差分の引き継ぎ（Q-2）: 転送表が変わるたびに全履歴を読み直すと、変更が
+ * あった回のコストが履歴の長さに比例してしまう。そのためキャッシュには
+ * 項目ごとの日時だけでなく、その時点の表の内容（entries）も保存し、
+ * 次回は内容が変わっていない項目の日時を引き継ぐ。読み直すのは、
+ * キャッシュ時点の最新コミットより新しいコミットと、その境界の版だけ。
+ * それで決まらない項目（まれ）だけ古い版へ走査を続ける。
  * 戻り値: Map<slug, unix秒>。git が使えない等で取れなければ null。
  */
 export function collectRedirectTimes({ cwd, file, cacheFile }) {
@@ -225,6 +231,7 @@ export function collectRedirectTimes({ cwd, file, cacheFile }) {
     return null;
   }
   const fileSha = createHash('sha256').update(content).digest('hex');
+  const current = parseRedirectEntries(content);
 
   let commits;
   try {
@@ -241,25 +248,45 @@ export function collectRedirectTimes({ cwd, file, cacheFile }) {
   }
   const headKey = commits[0]?.hash ?? '';
 
+  let cache = null;
   if (cacheFile) {
     try {
-      const cache = JSON.parse(fs.readFileSync(cacheFile, 'utf-8'));
-      if (cache.head === headKey && cache.fileSha === fileSha && cache.times) {
-        return new Map(Object.entries(cache.times).map(([k, v]) => [k, Number(v)]));
-      }
+      cache = JSON.parse(fs.readFileSync(cacheFile, 'utf-8'));
     } catch {
-      /* キャッシュなし */
+      cache = null;
+    }
+  }
+  if (cache && cache.head === headKey && cache.fileSha === fileSha && cache.times) {
+    return new Map(Object.entries(cache.times).map(([k, v]) => [k, Number(v)]));
+  }
+
+  const times = new Map();
+  const remaining = new Set(current.keys());
+  // キャッシュが使える場合は、内容が変わっていない項目の日時を引き継ぐ。
+  // remaining に残るのは新規・変更項目だけで、それらは新しいコミットと
+  // キャッシュ時点の境界の版までで通常は決まる
+  if (cache && cache.times && cache.entries && cache.head) {
+    const idx = commits.findIndex((c) => c.hash === cache.head);
+    if (idx >= 0) {
+      const cachedEntries = new Map(Object.entries(cache.entries));
+      const cachedTimes = new Map(Object.entries(cache.times).map(([k, v]) => [k, Number(v)]));
+      for (const slug of [...remaining]) {
+        if (cachedEntries.get(slug) === current.get(slug) && cachedTimes.has(slug)) {
+          times.set(slug, cachedTimes.get(slug));
+          remaining.delete(slug);
+        }
+      }
     }
   }
 
-  const current = parseRedirectEntries(content);
-  const times = new Map();
-  const remaining = new Set(current.keys());
   // 新しい版から古い版へ辿る。ある版で消えた（または転送先が違う）項目は、
   // 1つ新しい版のコミットで現れたものとする
   let prevTime = commits[0]?.time ?? 0;
-  for (const c of commits) {
+  for (let i = 0; i < commits.length; i++) {
     if (!remaining.size) break;
+    // キャッシュの境界までは新しい順に読み、境界で止まれば古い版は読まない。
+    // 境界で決まらない項目がある場合だけ、そのまま古い版へ続ける
+    const c = commits[i];
     let version;
     try {
       version = parseRedirectEntries(git(top, ['show', `${c.hash}:${rel}`]));
@@ -279,7 +306,16 @@ export function collectRedirectTimes({ cwd, file, cacheFile }) {
   if (cacheFile) {
     try {
       fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-      fs.writeFileSync(cacheFile, JSON.stringify({ head: headKey, fileSha, times: Object.fromEntries(times) }));
+      fs.writeFileSync(
+        cacheFile,
+        JSON.stringify({
+          version: 2,
+          head: headKey,
+          fileSha,
+          times: Object.fromEntries(times),
+          entries: Object.fromEntries(current),
+        }),
+      );
     } catch {
       /* キャッシュは書けなくてもよい */
     }

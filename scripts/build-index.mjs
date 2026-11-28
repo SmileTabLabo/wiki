@@ -255,6 +255,11 @@ function main() {
   // クライアントが x/ を遅延取得して検索できる（テンプレート共通見出し等）。
   // 基準は上限を満たすのに必要な最小限として5割にした（旧2割では
   // 一般的な語まで落ちていた）。
+  // x/ に保持するのは tf の上位 STOP_TOP_K 件まで（Q-1）。除外語だけで
+  // 検索された場合に表示するのは上位20件だけなので、全件の転置リストは
+  // 要らない。全件を保持すると、その語を含む全ページぶんの転送量が
+  // 1回の検索で発生してしまう（実測で gzip 後 1.2MB 級）。
+  const STOP_TOP_K = Number(process.env.STL_STOP_TOP_K ?? 1000);
   const stopTerms = new Set();
   const STOP_FILE_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024) - 1024;
   if (docs.length >= 50) {
@@ -262,8 +267,15 @@ function main() {
       if (postings.size > docs.length * 0.5) stopTerms.add(term);
     }
     for (const term of stopTerms) {
-      const postings = inverted.get(term);
+      const all = inverted.get(term);
       inverted.delete(term);
+      let entries = [...all.entries()];
+      if (entries.length > STOP_TOP_K) {
+        // tf 降順、同点は slug 順（バイト一致のため決定的に並べる）
+        entries.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+        entries = entries.slice(0, STOP_TOP_K);
+      }
+      const postings = new Map(entries);
       const hex = fnv1a(term).toString(16);
       const whole = { [term]: Object.fromEntries(postings) };
       if (Buffer.byteLength(JSON.stringify(whole)) <= STOP_FILE_LIMIT) {
@@ -403,6 +415,7 @@ function main() {
     termShards,
     docShards,
     stopTerms: [...stopTerms].sort(),
+    stopTopK: STOP_TOP_K,
   };
   files.set('manifest.json', JSON.stringify(manifest));
   // キー順を固定し、生成順に依らずバイト一致させる（差分ビルドとの照合のため）

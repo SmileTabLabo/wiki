@@ -113,6 +113,24 @@ describe('collectRedirectTimes（M-8）', () => {
     expect(times!.get('old-b')).toBe(t('2026-11-05T10:00:00+09:00'));
     expect(times!.get('old-a')).toBe(t('2026-11-10T10:00:00+09:00'));
   });
+
+  it('差分の引き継ぎでも全走査と同じ結果になる（Q-2）', () => {
+    // キャッシュがある状態で、転送先の変更と新規追加を含むコミットを足す
+    fs.writeFileSync(file(), 'old-a: page-c\nold-b: page-d\nold-c: page-a\nold-d: page-b\n');
+    commit2('old-b の転送先変更と old-d を追加', '2026-11-20T10:00:00+09:00');
+    const times = collectRedirectTimes({ cwd: repo2, file: file(), cacheFile: cache() });
+    expect(times!.get('old-d')).toBe(t('2026-11-20T10:00:00+09:00'));
+    expect(times!.get('old-b')).toBe(t('2026-11-20T10:00:00+09:00'));
+    expect(times!.get('old-a')).toBe(t('2026-11-10T10:00:00+09:00'));
+    expect(times!.get('old-c')).toBe(t('2026-11-15T10:00:00+09:00'));
+    // キャッシュを消して全走査した結果と一致する
+    fs.rmSync(cache());
+    const full = collectRedirectTimes({ cwd: repo2, file: file(), cacheFile: cache() });
+    expect(Object.fromEntries(full!)).toEqual(Object.fromEntries(times!));
+    // 変更なしの再呼び出しはキャッシュから同じ結果を返す
+    const again = collectRedirectTimes({ cwd: repo2, file: file(), cacheFile: cache() });
+    expect(Object.fromEntries(again!)).toEqual(Object.fromEntries(times!));
+  });
 });
 
 describe('parseGitLog', () => {

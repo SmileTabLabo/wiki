@@ -517,6 +517,14 @@ async function main() {
   if (files > FILE_LIMIT * 0.8) {
     console.warn(`[build] 警告: ファイル数が上限 ${FILE_LIMIT} の80%を超えています（${files}）`);
   }
+  // 検索出力（別プロジェクト）も同じ上限で監視する（REVIEW4-WIKI 3章）
+  if (fs.existsSync(SEARCH_OUT)) {
+    const searchFiles = countFiles(SEARCH_OUT);
+    console.log(`[build] 検索出力: ${searchFiles} ファイル`);
+    if (searchFiles > FILE_LIMIT * 0.8) {
+      console.warn(`[build] 警告: 検索出力のファイル数が上限 ${FILE_LIMIT} の80%を超えています（${searchFiles}）`);
+    }
+  }
 }
 
 main().catch((e) => {

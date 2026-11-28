@@ -178,6 +178,44 @@ describe('よく出る語の除外（計画 R-12）', () => {
     expect(hits).toHaveLength(60);
   });
 
+  it('除外語の転置リストは tf 上位 K 件だけに絞られる（Q-1）', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-stop-topk-'));
+    const content = path.join(base, 'content/device');
+    fs.mkdirSync(content, { recursive: true });
+    for (let i = 0; i < 60; i++) {
+      // ページ番号が大きいほど「共通」の出現回数（tf）が多い
+      fs.writeFileSync(
+        path.join(content, `p-${i}.md`),
+        `---\nname: ページ${i}\n---\n${'共通'.repeat(i + 1)} unique${i}\n`,
+      );
+    }
+    const emptyDist = path.join(base, 'dist');
+    fs.mkdirSync(emptyDist, { recursive: true });
+    const out5 = path.join(base, 'out');
+    execFileSync('node', ['scripts/build-index.mjs', '--dist', emptyDist, '--out', out5], {
+      cwd: process.cwd(),
+      encoding: 'utf-8',
+      env: {
+        ...process.env,
+        CONTENT_DIR: path.join(base, 'content'),
+        DATA_DIR: path.join(base, 'data'),
+        STL_CACHE_DIR: path.join(base, 'cache'),
+        STL_STOP_TOP_K: '10',
+      },
+    });
+    const manifest = JSON.parse(fs.readFileSync(path.join(out5, 'manifest.json'), 'utf-8'));
+    expect(manifest.stopTerms).toContain('共通');
+    expect(manifest.stopTopK).toBe(10);
+    const hex = fnv1a('共通').toString(16);
+    const x = JSON.parse(fs.readFileSync(path.join(out5, `x/${hex}.json`), 'utf-8'));
+    const postings = x['共通'];
+    expect(Object.keys(postings)).toHaveLength(10);
+    // tf が最大の p-59 が入り、最小の p-0 は入らない
+    expect(postings['p-59']).toBeTruthy();
+    expect(postings['p-0']).toBeUndefined();
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
   it('大きい除外語ファイルは投稿リスト自体が分割される（W-17: 1ファイル上限）', () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-stop-split-'));
     const content = path.join(base, 'content/device');
