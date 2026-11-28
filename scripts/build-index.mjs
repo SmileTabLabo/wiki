@@ -320,36 +320,65 @@ function main() {
   for (const [n, obj] of dShards) put(`d/${n}.json`, obj);
 
   // ---- 大きいシャードの分割（W-17: 1ファイル 200KB 以下） ----
-  // s/ names/ idx/ backlinks/ redirects/ のうち上限を超えるものは、
-  // 本体を {"split": N} にし、中身を <名前>.<番号>.json へ分ける。
+  // s/ names/ idx/ backlinks/ redirects/ catmembers/ t/ d/ のうち
+  // 上限を超えるものは、本体を {"split": N} にし、中身を
+  // <名前>.<番号>.json へ分ける。
   const SPLIT_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024);
-  // x/ は生成時に投稿リスト自体を分割済みのため、ここでは対象にしない
-  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers)\//.test(rel));
+  // x/ は生成時に投稿リスト自体を分割済みのため、ここでは対象にしない。
+  // t/ は1語ぶんの転置リストだけで上限を超えることがある（中頻度の語が
+  // 同じシャードに集まるとシャード数だけでは抑えられない）。その場合は
+  // 値（投稿リスト）自体を割り、複数のパートに同じキーを出す。
+  // 読み側はキーごとに値を結合する
+  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers|t|d)\//.test(rel));
   for (const rel of splitTargets) {
     const content = files.get(rel);
     if (Buffer.byteLength(content) <= SPLIT_LIMIT) continue;
     const data = JSON.parse(content);
-    const entries = Array.isArray(data) ? data.map((v) => [null, v]) : Object.entries(data);
+    const isArr = Array.isArray(data);
+    const entries = isArr ? data.map((v) => [null, v]) : Object.entries(data);
+    // サイズはバイト数で見積もる（日本語は1文字3バイトになるため）
+    const entrySize = (e) =>
+      Buffer.byteLength(JSON.stringify(e[1])) + (e[0] ? Buffer.byteLength(JSON.stringify(e[0])) + 1 : 0) + 1;
     const parts = [];
     let cur = [];
     let curSize = 2;
-    for (const e of entries) {
-      // サイズはバイト数で見積もる（日本語は1文字3バイトになるため）
-      const s =
-        Buffer.byteLength(JSON.stringify(e[1])) + (e[0] ? Buffer.byteLength(JSON.stringify(e[0])) + 1 : 0) + 1;
-      if (cur.length && curSize + s > SPLIT_LIMIT) {
+    const flush = () => {
+      if (cur.length) {
         parts.push(cur);
         cur = [];
         curSize = 2;
       }
+    };
+    for (const e of entries) {
+      const s = entrySize(e);
+      if (!isArr && s > SPLIT_LIMIT && e[1] && typeof e[1] === 'object' && !Array.isArray(e[1])) {
+        // 1項目だけで上限を超える場合は、値のオブジェクト自体を割る
+        flush();
+        let sub = [];
+        let subSize = 2;
+        for (const inner of Object.entries(e[1])) {
+          const is2 =
+            Buffer.byteLength(JSON.stringify(inner[1])) + Buffer.byteLength(JSON.stringify(inner[0])) + 2;
+          if (sub.length && subSize + is2 > SPLIT_LIMIT) {
+            parts.push([[e[0], Object.fromEntries(sub)]]);
+            sub = [];
+            subSize = 2;
+          }
+          sub.push(inner);
+          subSize += is2;
+        }
+        if (sub.length) parts.push([[e[0], Object.fromEntries(sub)]]);
+        continue;
+      }
+      if (cur.length && curSize + s > SPLIT_LIMIT) flush();
       cur.push(e);
       curSize += s;
     }
-    if (cur.length) parts.push(cur);
+    flush();
     if (parts.length < 2) continue;
     const base = rel.replace(/\.json$/, '');
     parts.forEach((part, i) => {
-      const obj = Array.isArray(data) ? part.map((e) => e[1]) : Object.fromEntries(part);
+      const obj = isArr ? part.map((e) => e[1]) : Object.fromEntries(part);
       files.set(`${base}.${i}.json`, JSON.stringify(obj));
     });
     files.set(rel, JSON.stringify({ split: parts.length }));
@@ -378,6 +407,32 @@ function main() {
   files.set('manifest.json', JSON.stringify(manifest));
   // キー順を固定し、生成順に依らずバイト一致させる（差分ビルドとの照合のため）
   files.set('files.json', JSON.stringify(Object.fromEntries(Object.entries(fileHashes).sort(([a], [b]) => (a < b ? -1 : 1)))));
+  // files.json 自体が上限を超える場合も同じ形式で割る（1ファイル上限の
+  // 例外を作らない）。分割分はハッシュ表の対象外（manifest 等と同じ）
+  {
+    const content = files.get('files.json');
+    if (Buffer.byteLength(content) > SPLIT_LIMIT) {
+      const data = JSON.parse(content);
+      const parts = [];
+      let cur = [];
+      let curSize = 2;
+      for (const e of Object.entries(data)) {
+        const s = Buffer.byteLength(JSON.stringify(e[1])) + Buffer.byteLength(JSON.stringify(e[0])) + 2;
+        if (cur.length && curSize + s > SPLIT_LIMIT) {
+          parts.push(cur);
+          cur = [];
+          curSize = 2;
+        }
+        cur.push(e);
+        curSize += s;
+      }
+      if (cur.length) parts.push(cur);
+      if (parts.length >= 2) {
+        parts.forEach((part, i) => files.set(`files.${i}.json`, JSON.stringify(Object.fromEntries(part))));
+        files.set('files.json', JSON.stringify({ split: parts.length }));
+      }
+    }
+  }
   files.set('_headers', searchHeaders());
 
   // ---- 増分書き出し: 変わったファイルだけ書き、消えたファイルは消す（N-7） ----

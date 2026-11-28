@@ -110,17 +110,33 @@ function searchTransfer(searchDir) {
     const n = shardOf(term, manifest.termShards);
     if (!shardNums.has(n)) {
       shardNums.add(n);
-      full += fileSize(path.join(searchDir, 't', `${n}.json`));
-      fullGz += gzipSize(path.join(searchDir, 't', `${n}.json`));
+      // 分割されている場合はパートも含めて数える
+      for (const f of shardFiles(searchDir, `t/${n}.json`)) {
+        full += fileSize(f);
+        fullGz += gzipSize(f);
+      }
     }
-    const shard = JSON.parse(fs.readFileSync(path.join(searchDir, 't', `${n}.json`), 'utf-8'));
+    let shard = JSON.parse(fs.readFileSync(path.join(searchDir, 't', `${n}.json`), 'utf-8'));
+    if (typeof shard.split === 'number') {
+      // 分割されたシャードは語ごとに投稿を結合して戻す
+      const merged = {};
+      for (let i = 0; i < shard.split; i++) {
+        const part = JSON.parse(fs.readFileSync(path.join(searchDir, 't', `${n}.${i}.json`), 'utf-8'));
+        for (const [t2, p2] of Object.entries(part)) {
+          merged[t2] = { ...(merged[t2] ?? {}), ...p2 };
+        }
+      }
+      shard = merged;
+    }
     postingsList.push({ term, postings: shard[term] ?? {} });
   }
   const hits = scoreResults(postingsList, manifest.docCount).slice(0, 20);
   const docShards = new Set(hits.map((h) => shardOf(h.slug, manifest.docShards)));
   for (const n of docShards) {
-    full += fileSize(path.join(searchDir, 'd', `${n}.json`));
-    fullGz += gzipSize(path.join(searchDir, 'd', `${n}.json`));
+    for (const f of shardFiles(searchDir, `d/${n}.json`)) {
+      full += fileSize(f);
+      fullGz += gzipSize(f);
+    }
   }
   // 除外語だけのクエリ（「シリアルコンソール」）: クライアントは語ごとの
   // 専用ファイル（x/）を取得して検索する（M-3）。その転送量も測る
@@ -146,8 +162,10 @@ function searchTransfer(searchDir) {
   const stopHits = scoreResults(stopPostings, manifest.docCount).slice(0, 20);
   const stopDocShards = new Set(stopHits.map((h) => shardOf(h.slug, manifest.docShards)));
   for (const n of stopDocShards) {
-    stopOnly += fileSize(path.join(searchDir, 'd', `${n}.json`));
-    stopOnlyGz += gzipSize(path.join(searchDir, 'd', `${n}.json`));
+    for (const f of shardFiles(searchDir, `d/${n}.json`)) {
+      stopOnly += fileSize(f);
+      stopOnlyGz += gzipSize(f);
+    }
   }
   return {
     suggest, suggestGz, full, fullGz, hits: hits.length,

@@ -215,6 +215,53 @@ describe('よく出る語の除外（計画 R-12）', () => {
     fs.rmSync(base, { recursive: true, force: true });
   });
 
+  it('大きい t/ シャードは分割され、1語の転置リスト自体も割れる（W-17）', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'stl-tshard-'));
+    const content = path.join(base, 'content/device');
+    fs.mkdirSync(content, { recursive: true });
+    // 語句は半分（150/300）のページに出る中頻度語。除外（5割超）にはならない
+    for (let i = 0; i < 300; i++) {
+      const mid = i < 150 ? '対象の語句を含む。' : '';
+      fs.writeFileSync(
+        path.join(content, `p-${i}.md`),
+        `---\nname: ページ${i}\n---\n定型の文です。unique${i} です。${mid}\n`,
+      );
+    }
+    const emptyDist = path.join(base, 'dist');
+    fs.mkdirSync(emptyDist, { recursive: true });
+    const out = path.join(base, 'out');
+    execFileSync('node', ['scripts/build-index.mjs', '--dist', emptyDist, '--out', out], {
+      cwd: process.cwd(),
+      encoding: 'utf-8',
+      env: {
+        ...process.env,
+        CONTENT_DIR: path.join(base, 'content'),
+        DATA_DIR: path.join(base, 'data'),
+        STL_CACHE_DIR: path.join(base, 'cache'),
+        STL_SPLIT_LIMIT: '1200',
+      },
+    });
+    const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf-8'));
+    expect(manifest.stopTerms).not.toContain('語句');
+    const n = shardOf('語句', manifest.termShards);
+    const head = JSON.parse(fs.readFileSync(path.join(out, `t/${n}.json`), 'utf-8'));
+    expect(typeof head.split).toBe('number');
+    // 語ごとに投稿を結合すると、語句の転置リストが全件戻る
+    const merged: Record<string, Record<string, number>> = {};
+    for (let i = 0; i < head.split; i++) {
+      const partPath = path.join(out, `t/${n}.${i}.json`);
+      expect(fs.statSync(partPath).size).toBeLessThanOrEqual(1200 + 64);
+      const part = JSON.parse(fs.readFileSync(partPath, 'utf-8'));
+      for (const [t2, p2] of Object.entries(part)) {
+        merged[t2] = { ...(merged[t2] ?? {}), ...(p2 as Record<string, number>) };
+      }
+    }
+    expect(Object.keys(merged['語句'] ?? {})).toHaveLength(150);
+    const hits = scoreResults([{ term: '語句', postings: merged['語句'] }], manifest.docCount);
+    expect(hits).toHaveLength(150);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
   it('5割以下に出る語は除外されず転置リストに残る（M-3: 基準は2割から5割へ）', () => {
     expect(manifest3.stopTerms).not.toContain('中頻');
     const shard = JSON.parse(

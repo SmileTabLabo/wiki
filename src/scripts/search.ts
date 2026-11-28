@@ -40,6 +40,31 @@ function loadJson(path: string, hash: string): Promise<any> {
   return p;
 }
 
+/**
+ * 分割シャード（{"split": N}）を結合して読む。
+ * t/ は同じ語が複数パートに分かれることがあるため、語ごとに投稿を結合する
+ */
+async function loadShard(path: string, hash: string, mergeTerms: boolean): Promise<any> {
+  const head = await loadJson(path, hash);
+  if (!head || typeof head.split !== 'number') return head;
+  const base = path.replace(/\.json$/, '');
+  const parts = await Promise.all(
+    Array.from({ length: head.split as number }, (_, i) => loadJson(`${base}.${i}.json`, hash)),
+  );
+  const merged: Record<string, unknown> = {};
+  for (const part of parts) {
+    if (!part) continue;
+    for (const [k, v] of Object.entries(part as Record<string, unknown>)) {
+      if (mergeTerms && merged[k] && v && typeof v === 'object' && !Array.isArray(v)) {
+        Object.assign(merged[k] as Record<string, unknown>, v);
+      } else {
+        merged[k] = v;
+      }
+    }
+  }
+  return merged;
+}
+
 /** よく出る語の転置リストは語ごとの専用ファイル（x/）にある（M-3） */
 async function loadStopPostings(term: string, hash: string): Promise<Record<string, number>> {
   const hex = fnv1a(term).toString(16);
@@ -114,7 +139,7 @@ async function runSearch(q: string) {
   if (tokens.length) {
     postingsList = await Promise.all(
       tokens.map(async (term) => {
-        const shard = await loadJson(`t/${shardOf(term, manifest.termShards)}.json`, manifest.hash);
+        const shard = await loadShard(`t/${shardOf(term, manifest.termShards)}.json`, manifest.hash, true);
         return { term, postings: (shard?.[term] ?? {}) as Record<string, number> };
       }),
     );
@@ -147,7 +172,7 @@ async function runSearch(q: string) {
   const docs = new Map<string, [string, string]>();
   await Promise.all(
     [...docShardsNeeded.keys()].map(async (n) => {
-      const shard = await loadJson(`d/${n}.json`, manifest.hash);
+      const shard = await loadShard(`d/${n}.json`, manifest.hash, false);
       if (shard) for (const [slug, v] of Object.entries(shard)) docs.set(slug, v as [string, string]);
     }),
   );
