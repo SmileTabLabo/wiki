@@ -6,10 +6,11 @@
   "main": "index.js",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "node scripts/build.mjs",
     "preview": "astro preview",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "check-inline": "node scripts/check-inline.mjs"
   },
   "engines": {
     "node": ">=24"

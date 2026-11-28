@@ -192,7 +192,7 @@ function main() {
   // ---- redirects/ ----
   let redirectsRaw = {};
   try {
-    redirectsRaw = parseYamlText(fs.readFileSync(path.join(ROOT, 'data/redirects.yaml'), 'utf-8'), 'data/redirects.yaml') ?? {};
+    redirectsRaw = parseYamlText(fs.readFileSync(path.join(process.env.DATA_DIR ? path.resolve(ROOT, process.env.DATA_DIR) : path.join(ROOT, 'data'), 'redirects.yaml'), 'utf-8'), 'data/redirects.yaml') ?? {};
   } catch {
     redirectsRaw = {};
   }
@@ -224,10 +224,30 @@ function main() {
     docs.push({ slug: p.slug, title: String(p.data.name ?? p.slug), text });
   }
   const inverted = new Map(); // term -> Map slug -> tf
+  // 文書ごとの tf はテキストのハッシュでキャッシュする（W-20 の増分化）
+  const tokenCacheDir = path.join(ROOT, '.cache/tokens');
   for (const doc of docs) {
-    for (const [term, tf] of termFrequencies(doc.text)) {
+    const key = sha256(doc.text).slice(0, 16);
+    const cachePath = path.join(tokenCacheDir, `${doc.slug}.json`);
+    let tf = null;
+    try {
+      const cached = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+      if (cached.k === key) tf = new Map(Object.entries(cached.tf));
+    } catch {
+      /* キャッシュなし */
+    }
+    if (!tf) {
+      tf = termFrequencies(doc.text);
+      try {
+        fs.mkdirSync(tokenCacheDir, { recursive: true });
+        fs.writeFileSync(cachePath, JSON.stringify({ k: key, tf: Object.fromEntries(tf) }));
+      } catch {
+        /* キャッシュは書けなくてもよい */
+      }
+    }
+    for (const [term, n] of tf) {
       if (!inverted.has(term)) inverted.set(term, new Map());
-      inverted.get(term).set(doc.slug, tf);
+      inverted.get(term).set(doc.slug, n);
     }
   }
   let totalBytes = 0;

@@ -1,6 +1,6 @@
 // モバイルの節開閉（Minerva 風、W-12）。
 // 状態は保存しない。URL ハッシュの対象を含む節だけを開く。
-function initSections() {
+export function initSections() {
   if (!window.matchMedia('(max-width: 719px)').matches) return;
   const article = document.querySelector('.article');
   if (!article) return;
@@ -55,10 +55,4 @@ function initSections() {
   }
   openForHash();
   window.addEventListener('hashchange', openForHash);
-}
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initSections);
-} else {
-  initSections();
 }

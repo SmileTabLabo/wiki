@@ -39,7 +39,7 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
     {cspMeta && <meta http-equiv="Content-Security-Policy" content={cspMeta} />}
     {links.map((l) => <link rel={l.rel} href={l.href} />)}
   </head>
-  <body>
+  <body data-article={isArticle ? '1' : undefined}>
     <header class="site-header">
       <a class="site-logo" href={base}><span class="site-logo-mark">S</span><span>SmileTabLabo Wiki</span></a>
       <div class="site-search">
@@ -114,7 +114,6 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
       <div>SmileTabLabo Wiki</div>
     </footer>
 
-    <script src="../scripts/suggest.ts"></script>
-    {isArticle && <script src="../scripts/sections.ts"></script>}
+    <script src="../scripts/layout.ts"></script>
   </body>
 </html>

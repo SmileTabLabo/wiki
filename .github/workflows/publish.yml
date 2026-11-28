@@ -1,0 +1,101 @@
+name: publish
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: '全ビルドする'
+        type: boolean
+        default: false
+  schedule:
+    # 夜間の整合性照合（W-21）: 03:00 JST
+    - cron: '0 18 * * *'
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      verify_mismatch: ${{ steps.verify.outputs.mismatch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: キャッシュ復元（指紋・索引・前回 dist）
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache
+            dist
+          key: publish-${{ github.sha }}
+          restore-keys: |
+            publish-
+      - name: ビルド
+        run: node scripts/build.mjs ${{ (inputs.full || github.event_name == 'workflow_dispatch' && inputs.full) && '--full' || '' }}
+      - name: 夜間照合（差分と全ビルドの一致確認）
+        id: verify
+        if: github.event_name == 'schedule'
+        run: |
+          if node scripts/build.mjs --verify-against dist; then
+            echo "mismatch=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "差分ビルドと全ビルドの不一致を検出。全ビルドの成果物で置き換える"
+            rm -rf dist
+            cp -r .build/verify dist
+            echo "mismatch=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: インライン検査
+        run: node scripts/check-inline.mjs dist
+      - name: 成果物のアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: |
+            dist
+            out/search
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: 成果物のダウンロード
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+      - name: 配信
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/deploy/index.mjs --dir dist --search-dir out/search
+
+  signal:
+    # 夜間照合で不一致があった場合、配信後にワークフロー自体を失敗として知らせる
+    needs: [build, deploy]
+    if: needs.build.outputs.verify_mismatch == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "::error::夜間照合で差分ビルドと全ビルドの不一致がありました（全ビルドを配信済み）"
+          exit 1

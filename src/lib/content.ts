@@ -16,7 +16,10 @@ export interface PageEntry {
 export { COLLECTIONS };
 
 const ROOT = process.cwd();
-const CONTENT_DIR = path.join(ROOT, 'content');
+// 計測・検証用に CONTENT_DIR で差し替え可能にする（W-25）
+const CONTENT_DIR = process.env.CONTENT_DIR
+  ? path.resolve(ROOT, process.env.CONTENT_DIR)
+  : path.join(ROOT, 'content');
 const loader = createLoader(CONTENT_DIR);
 
 export function loadPages(): PageEntry[] {

@@ -4,6 +4,7 @@ import { normalizeText, shardKey } from '../lib/normalize.js';
 
 type Entry = [string, string, string, string[], string[], string[], string];
 
+export function initSuggest() {
 const input = document.getElementById('site-search-input') as HTMLInputElement | null;
 const list = document.getElementById('search-suggestions') as HTMLUListElement | null;
 const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
@@ -94,4 +95,5 @@ if (input && list) {
   document.addEventListener('click', (e) => {
     if (!list.contains(e.target as Node) && e.target !== input) list.classList.remove('open');
   });
+}
 }

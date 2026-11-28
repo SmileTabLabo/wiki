@@ -1,0 +1,32 @@
+name: measure
+
+on:
+  workflow_dispatch:
+    inputs:
+      scales:
+        description: 'ページ数（カンマ区切り）'
+        type: string
+        default: '1000,10000,50000'
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: 計測
+        run: node scripts/measure.mjs --scales ${{ inputs.scales }}
+      - name: レポートのアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: measurements
+          path: measurements-report.md
+          retention-days: 7

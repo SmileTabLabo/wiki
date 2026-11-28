@@ -11,4 +11,10 @@ export default defineConfig({
     // CSP（W-24）のため inline の style を出さない
     inlineStylesheets: 'never',
   },
+  vite: {
+    build: {
+      // 小さいスクリプトもインライン化せず外部ファイルにする（W-24）
+      assetsInlineLimit: 0,
+    },
+  },
 });
