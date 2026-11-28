@@ -1,0 +1,97 @@
+// 構造化検索の即時候補（W-12）。
+// DOM は createElement と textContent だけで組み立てる（innerHTML は使わない）。
+import { normalizeText, shardKey } from '../lib/normalize.js';
+
+type Entry = [string, string, string, string[], string[], string[], string];
+
+const input = document.getElementById('site-search-input') as HTMLInputElement | null;
+const list = document.getElementById('search-suggestions') as HTMLUListElement | null;
+const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
+const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
+
+if (input && list) {
+  const shardCache = new Map<string, Promise<Entry[]>>();
+  let hashPromise: Promise<string> | null = null;
+  let seq = 0;
+  let timer: number | undefined;
+
+  function manifestHash(): Promise<string> {
+    if (!hashPromise) {
+      hashPromise = fetch(`${origin}/manifest.json`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => (j && typeof j.hash === 'string' ? j.hash : ''))
+        .catch(() => '');
+    }
+    return hashPromise;
+  }
+
+  function loadShard(shard: string): Promise<Entry[]> {
+    let p = shardCache.get(shard);
+    if (!p) {
+      p = manifestHash()
+        .then((h) => fetch(`${origin}/s/${encodeURIComponent(shard)}.json${h ? `?h=${h}` : ''}`))
+        .then((r) => (r.ok ? r.json() : []))
+        .catch(() => [] as Entry[]);
+      shardCache.set(shard, p);
+    }
+    return p;
+  }
+
+  function hide() {
+    list!.classList.remove('open');
+    list!.replaceChildren();
+  }
+
+  function show(entries: Entry[], q: string) {
+    const hits = entries
+      .filter((e) => {
+        const fields = [e[1], e[0], e[2], ...e[3], ...e[4]];
+        return fields.some((v) => normalizeText(v).includes(q));
+      })
+      .slice(0, 8);
+    list!.replaceChildren();
+    for (const e of hits) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = `${siteBase}${e[0]}/`;
+      a.textContent = e[1];
+      const meta = [e[6], e[2]].filter(Boolean).join(' / ');
+      if (meta) {
+        const span = document.createElement('span');
+        span.className = 'sug-meta';
+        span.textContent = ` ${meta}`;
+        a.appendChild(span);
+      }
+      li.appendChild(a);
+      list!.appendChild(li);
+    }
+    list!.classList.toggle('open', hits.length > 0);
+  }
+
+  input.addEventListener('input', () => {
+    const mySeq = ++seq;
+    window.clearTimeout(timer);
+    const q = normalizeText(input.value);
+    if (q.length < 2) {
+      hide();
+      return;
+    }
+    timer = window.setTimeout(() => {
+      loadShard(shardKey(q)).then((entries) => {
+        if (mySeq !== seq) return; // 古い結果は捨てる
+        show(entries, q);
+      });
+    }, 150);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const q = input.value.trim();
+      if (q) location.href = `${siteBase}search/?q=${encodeURIComponent(q)}`;
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!list.contains(e.target as Node) && e.target !== input) list.classList.remove('open');
+  });
+}

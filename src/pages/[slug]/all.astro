@@ -1,0 +1,21 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { allMemberPaths, memberPageTitle, type MemberPageProps } from '../../lib/memberpages';
+import { pageUrl } from '../../lib/url.js';
+import { cleanText } from '../../lib/slug.js';
+
+export function getStaticPaths() {
+  return allMemberPaths(1);
+}
+
+interface Props extends MemberPageProps {}
+const props = Astro.props as Props;
+const name = cleanText(String(props.page.data.name ?? props.page.slug));
+const assembled = `<h2>配下の全ページ</h2><p>${props.total}件</p>${props.listHtml}${props.navHtml}`;
+---
+
+<BaseLayout title={memberPageTitle(props, 'all')} slug={props.page.slug} collection={props.page.collection} links={props.links}>
+  <h1>{name}</h1>
+  <p><a href={pageUrl(props.page.slug)}>← {name}</a></p>
+  <Fragment set:html={assembled} />
+</BaseLayout>

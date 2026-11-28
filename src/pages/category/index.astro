@@ -1,16 +1,15 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { loadPages } from '../../lib/content';
+import { pageUrl } from '../../lib/url.js';
+import { cleanText } from '../../lib/slug.js';
 const categories = loadPages().filter((p) => p.collection === 'category');
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 ---
 <BaseLayout title="カテゴリ一覧">
   <h1>カテゴリ一覧</h1>
   <ul>
     {categories.map((c) => (
-      <li><a href={`/${c.slug}/`}>{esc(String(c.data.name ?? c.slug))}</a>{c.virtual ? '（未作成・自動生成）' : ''}</li>
+      <li><a href={pageUrl(c.slug)}>{cleanText(String(c.data.name ?? c.slug))}</a>{c.virtual ? '（未作成・自動生成）' : ''}</li>
     ))}
   </ul>
 </BaseLayout>

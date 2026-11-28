@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createLoader, parseYamlText, COLLECTIONS } from './load.js';
+import { getGraph } from './graph';
 
 export interface PageEntry {
   slug: string;
@@ -57,56 +58,48 @@ export function referencesSlug(data: Record<string, any>, slug: string): boolean
   return walk(rest);
 }
 
-/** 逆引き: このページを関連に持つページ（直接）と、2段辿り（SoC→端末等） */
+/** 逆引き: このページを関連に持つページ（直接）と、2段辿り（SoC→端末等）。W-06/W-07 でグラフ＋関連項目のみに移行 */
 export function reverseLinks(slug: string): { direct: PageEntry[]; indirect: { page: PageEntry; via: PageEntry }[] } {
-  const pages = loadPages();
-  const direct = pages.filter((p) => p.slug !== slug && referencesSlug(p.data, slug));
-  const indirect: { page: PageEntry; via: PageEntry }[] = [];
-  const directSlugs = new Set(direct.map((p) => p.slug));
-  for (const via of direct) {
-    for (const p of pages) {
-      if (p.slug === slug || directSlugs.has(p.slug) || p.slug === via.slug) continue;
-      if (referencesSlug(p.data, via.slug)) indirect.push({ page: p, via });
-    }
+  const g = getGraph();
+  const direct: PageEntry[] = [];
+  const seenDirect = new Set<string>();
+  for (const rel of g.inRel.get(slug) ?? []) {
+    if (rel.from === slug || seenDirect.has(rel.from)) continue;
+    const p = g.bySlug.get(rel.from);
+    if (p) { direct.push(p); seenDirect.add(rel.from); }
   }
+  const indirect: { page: PageEntry; via: PageEntry }[] = [];
   const seen = new Set<string>();
-  return {
-    direct,
-    indirect: indirect.filter((i) => (seen.has(i.page.slug) ? false : (seen.add(i.page.slug), true))),
-  };
+  for (const via of direct) {
+    for (const rel of g.inRel.get(via.slug) ?? []) {
+      if (rel.from === slug || seenDirect.has(rel.from) || rel.from === via.slug || seen.has(rel.from)) continue;
+      const p = g.bySlug.get(rel.from);
+      if (!p) continue;
+      seen.add(rel.from);
+      indirect.push({ page: p, via });
+      if (indirect.length >= 200) break;
+    }
+    if (indirect.length >= 200) break;
+  }
+  return { direct, indirect };
 }
 
 /** カテゴリの子孫カテゴリ slug 集合（自分を含む） */
 export function categoryDescendants(slug: string): Set<string> {
-  const pages = loadPages();
-  const result = new Set<string>([slug]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const p of pages) {
-      if (p.collection !== 'category') continue;
-      if (result.has(p.slug)) continue;
-      if (asArray(p.data.parents).some((par: any) => result.has(String(par)))) {
-        result.add(p.slug);
-        changed = true;
-      }
-    }
-  }
-  return result;
+  const g = getGraph();
+  return new Set<string>([slug, ...g.descendants(slug)]);
 }
 
 export function childCategories(slug: string): PageEntry[] {
-  return loadPages().filter(
-    (p) => p.collection === 'category' && asArray(p.data.parents).map(String).includes(slug),
-  );
+  const g = getGraph();
+  return (g.catChildren.get(slug) ?? [])
+    .map((s) => g.bySlug.get(s))
+    .filter((p): p is PageEntry => !!p);
 }
 
 /** カテゴリ所属ページ（子孫カテゴリ経由も含む） */
 export function categoryMembers(slug: string): PageEntry[] {
-  const scope = categoryDescendants(slug);
-  return loadPages().filter(
-    (p) => p.collection !== 'category' && asArray(p.data.categories).some((c: any) => scope.has(String(c))),
-  );
+  return getGraph().allMembers(slug);
 }
 
 export function loadRedirects(): Record<string, string> {

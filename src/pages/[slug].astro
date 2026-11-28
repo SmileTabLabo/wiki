@@ -1,109 +1,91 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import {
-  loadPages, loadRedirects, pageName, asArray, updatedStr,
-  childCategories, categoryMembers, reverseLinks, type PageEntry,
+  loadPages, loadRedirects, reverseLinks, pageBySlug,
+  asArray, type PageEntry,
 } from '../lib/content';
 import { renderMarkdown } from '../lib/render';
-import { pageUpdatedStr } from '../lib/gitlog';
 import { infoboxHtml, statusTableHtml } from '../lib/infobox';
+import { pageUpdatedStr } from '../lib/gitlog';
+import { sanitize } from '../lib/sanitize';
+import { sysAttr } from '../lib/sysmark';
+import { resolveMediaInHtml } from '../lib/media';
+import { getGraph, CATEGORY_COLLECTIONS } from '../lib/graph';
+import {
+  directMembersHtml, childCategoriesHtml, paginationNavHtml, headLinksFor,
+} from '../lib/categorypage';
+import { pageUrl, allMembersUrl } from '../lib/url.js';
+import { cleanText } from '../lib/slug.js';
+import { shouldRender } from '../lib/renderlist';
 
 export function getStaticPaths() {
-  const paths: any[] = loadPages().map((p) => ({
-    params: { slug: p.slug },
-    props: { page: p, redirectTo: null },
-  }));
-  const existing = new Set(loadPages().map((p) => p.slug));
-  for (const [from, to] of Object.entries(loadRedirects())) {
-    if (existing.has(from)) continue;
-    paths.push({ params: { slug: from }, props: { page: null, redirectTo: to } });
-  }
-  return paths;
+  return loadPages()
+    .filter((p) => shouldRender(`page:${p.slug}`))
+    .map((p) => ({ params: { slug: p.slug }, props: { page: p } }));
 }
 
-interface Props { page: PageEntry | null; redirectTo: string | null }
-const { page, redirectTo } = Astro.props as Props;
+interface Props { page: PageEntry }
+const { page } = Astro.props;
+const d = page.data;
+const name = cleanText(String(d.name ?? page.slug));
+const graph = getGraph(loadRedirects());
 
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const isCategory = CATEGORY_COLLECTIONS.has(page.collection) ||
+  graph.catChildren.has(page.slug) || graph.catParents.has(page.slug);
+
+const rendered = renderMarkdown(page.body, {
+  sanitize: false,
+  reservedIds: ['動作状況', '子カテゴリ', '所属ページ', '逆引き'],
+});
+for (const w of rendered.warnings) {
+  console.warn(`[build] ${page.slug}: ${w}`);
 }
 
-let title = '';
-let html = '';
-let toc: { depth: number; text: string; id: string }[] = [];
-let categories: { slug: string; name: string }[] = [];
-let updated = '';
+const statusHtml = statusTableHtml(page);
+const toc = [...rendered.toc];
+if (statusHtml) toc.push({ depth: 2, text: '動作状況', id: '動作状況' });
 
-if (page) {
-  title = String(page.data.name ?? page.slug);
-  const rendered = renderMarkdown(page.body);
-  html = rendered.html;
-  toc = [...rendered.toc];
-
-  const extras: string[] = [];
-
-  // project: 動作状況表を status_map から自動生成
-  const statusTable = statusTableHtml(page);
-  if (statusTable) {
-    extras.push(statusTable);
-    toc.push({ depth: 2, text: '動作状況', id: '動作状況' });
+let categoryHtml = '';
+let headLinks: { rel: string; href: string }[] = [];
+if (isCategory) {
+  const direct = directMembersHtml(page);
+  categoryHtml += `<h2 id="子カテゴリ"${sysAttr}>子カテゴリ</h2>${childCategoriesHtml(page)}`;
+  categoryHtml += `<h2 id="所属ページ"${sysAttr}>所属ページ</h2>${direct.html}`;
+  if (direct.total > 0) {
+    categoryHtml += `<p><a href="${allMembersUrl(page.slug)}">配下の全ページ（${graph.allMembers(page.slug).length}件）</a></p>`;
   }
-
-  // カテゴリページ: 子カテゴリと所属ページ（子孫経由含む）を自動生成
-  if (page.collection === 'category') {
-    const children = childCategories(page.slug);
-    const members = categoryMembers(page.slug);
-    let sec = '<h2 id="子カテゴリ">子カテゴリ</h2>';
-    sec += children.length
-      ? `<ul>${children.map((c) => `<li><a href="/${c.slug}/">${esc(String(c.data.name ?? c.slug))}</a></li>`).join('')}</ul>`
-      : '<p>子カテゴリはありません。</p>';
-    sec += '<h2 id="所属ページ">所属ページ</h2>';
-    sec += members.length
-      ? `<ul>${members.map((m) => `<li><a href="/${m.slug}/">${esc(String(m.data.name ?? m.slug))}</a></li>`).join('')}</ul>`
-      : '<p>所属ページはありません。</p>';
-    extras.push(sec);
-    toc.push({ depth: 2, text: '子カテゴリ', id: '子カテゴリ' }, { depth: 2, text: '所属ページ', id: '所属ページ' });
-  }
-
-  // 逆引き一覧（このページを関連に持つページ、2段辿り含む）
-  if (['maker', 'series', 'component', 'device', 'software', 'technique'].includes(page.collection)) {
-    const { direct, indirect } = reverseLinks(page.slug);
-    if (direct.length || indirect.length) {
-      let sec = '<h2 id="逆引き">このページを関連に持つページ</h2><ul>';
-      sec += direct.map((p) => `<li><a href="/${p.slug}/">${esc(String(p.data.name ?? p.slug))}</a></li>`).join('');
-      sec += indirect
-        .map((i) => `<li><a href="/${i.page.slug}/">${esc(String(i.page.data.name ?? i.page.slug))}</a>（<a href="/${i.via.slug}/">${esc(String(i.via.data.name ?? i.via.slug))}</a> 経由）</li>`)
-        .join('');
-      sec += '</ul>';
-      extras.push(sec);
-      toc.push({ depth: 2, text: 'このページを関連に持つページ', id: '逆引き' });
-    }
-  }
-
-  html += extras.join('\n');
-
-  const catSlugs = page.collection === 'category' ? asArray(page.data.parents) : asArray(page.data.categories);
-  categories = catSlugs.map((s: any) => ({ slug: String(s), name: pageName(String(s)) ?? String(s) }));
-  updated = pageUpdatedStr(page);
+  categoryHtml += paginationNavHtml({ slug: page.slug, current: 1, pages: direct.pages, kind: 'direct' });
+  toc.push({ depth: 2, text: '子カテゴリ', id: '子カテゴリ' });
+  toc.push({ depth: 2, text: '所属ページ', id: '所属ページ' });
+  headLinks = headLinksFor({ slug: page.slug, current: 1, pages: direct.pages, kind: 'direct' });
 }
+
+const { direct: revDirect, indirect: revIndirect } = reverseLinks(page.slug);
+let reverseHtml = '';
+if (revDirect.length || revIndirect.length) {
+  const items = [
+    ...revDirect.map((p) => `<li><a href="${pageUrl(p.slug)}">${cleanText(String(p.data.name ?? p.slug))}</a></li>`),
+    ...revIndirect.map((r) => `<li><a href="${pageUrl(r.page.slug)}">${cleanText(String(r.page.data.name ?? r.page.slug))}</a>（<a href="${pageUrl(r.via.slug)}">${cleanText(String(r.via.data.name ?? r.via.slug))}</a> 経由）</li>`),
+  ].join('');
+  reverseHtml = `<h2 id="逆引き"${sysAttr}>このページを関連に持つページ</h2><ul>${items}</ul>`;
+  toc.push({ depth: 2, text: 'このページを関連に持つページ', id: '逆引き' });
+}
+
+// 本文・Infobox・自動節を1つにまとめ、最後に1回だけサニタイズする（W-11）
+const assembled = infoboxHtml(page) + rendered.html + statusHtml + categoryHtml + reverseHtml;
+const bodyHtml = resolveMediaInHtml(sanitize(assembled));
+
+const catSlugs = CATEGORY_COLLECTIONS.has(page.collection)
+  ? asArray(d.parents)
+  : asArray(d.categories);
+const categories = catSlugs.map((c: any) => ({
+  slug: String(c),
+  name: cleanText(String(pageBySlug(String(c))?.data.name ?? String(c))),
+}));
+const updated = pageUpdatedStr(page);
 ---
-{redirectTo && (
-  <html lang="ja">
-    <head>
-      <meta charset="utf-8" />
-      <meta http-equiv="refresh" content={`0; url=/${redirectTo}/`} />
-      <link rel="canonical" href={`/${redirectTo}/`} />
-      <title>転送: {pageName(redirectTo) ?? redirectTo}</title>
-    </head>
-    <body>
-      <p><a href={`/${redirectTo}/`}>{pageName(redirectTo) ?? redirectTo}</a> へ転送します。</p>
-    </body>
-  </html>
-)}
-{!redirectTo && page && (
-  <BaseLayout title={title} slug={page.slug} toc={toc} categories={categories} updated={updated}>
-    <h1>{title}</h1>
-    <Fragment set:html={infoboxHtml(page)} />
-    <Fragment set:html={html} />
-  </BaseLayout>
-)}
+
+<BaseLayout title={name} slug={page.slug} collection={page.collection} toc={toc} categories={categories} updated={updated} links={headLinks}>
+  <h1>{name}</h1>
+  <Fragment set:html={bodyHtml} />
+</BaseLayout>

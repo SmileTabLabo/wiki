@@ -2,13 +2,12 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { loadPages } from '../lib/content';
 import { recentChanges } from '../lib/gitlog';
+import { pageUrl, recentUrl, searchPageUrl } from '../lib/url.js';
+import { cleanText } from '../lib/slug.js';
 
 const pages = loadPages();
 const categories = pages.filter((p) => p.collection === 'category' && !p.virtual);
 const recent = recentChanges(10);
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 ---
 <BaseLayout title="トップページ">
   <h1>SmileTabLabo Wiki へようこそ</h1>
@@ -17,7 +16,7 @@ function esc(s: string): string {
   <h2>カテゴリ</h2>
   <ul>
     {categories.map((c) => (
-      <li><a href={`/${c.slug}/`}>{esc(String(c.data.name ?? c.slug))}</a></li>
+      <li><a href={pageUrl(c.slug)}>{cleanText(String(c.data.name ?? c.slug))}</a></li>
     ))}
   </ul>
 
@@ -25,14 +24,14 @@ function esc(s: string): string {
   <ul>
     {recent.map((r) => (
       <li>
-        <a href={`/${r.slug}/`}>{esc(r.name)}</a>
+        <a href={pageUrl(r.slug)}>{cleanText(r.name)}</a>
         <span>（{r.date}）</span>
-        {r.message && <span> {esc(r.message)}</span>}
+        {r.message && <span> {cleanText(r.message)}</span>}
       </li>
     ))}
   </ul>
-  <p><a href="/recent/">最近の更新をすべて見る</a></p>
+  <p><a href={recentUrl(1)}>最近の更新をすべて見る</a></p>
 
   <h2>全文検索</h2>
-  <p><a href="/search/">全文検索ページ</a>で本文から検索できます。</p>
+  <p><a href={searchPageUrl()}>全文検索ページ</a>で本文から検索できます。</p>
 </BaseLayout>

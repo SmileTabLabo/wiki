@@ -1,45 +1,94 @@
 import sanitizeHtml from 'sanitize-html';
+import { parseDocument } from 'htmlparser2';
+import renderDom from 'dom-serializer';
+import * as DomUtils from 'domutils';
+import { SYS_NONCE } from './sysmark';
 
 /**
- * 制限付き HTML のサニタイズ（仕様6章）。
- * marked 変換後の HTML に適用する。テスト可能な純関数として切り出す。
+ * 制限付き HTML のサニタイズ（W-10、仕様6章）。
+ * 2段構成:
+ *  1. htmlparser2 の前段: システム用 class の目印検査、id の接頭辞、
+ *     img の src 制限、外部リンクの rel 強制、input の制限。
+ *  2. sanitize-html: タグ・属性・class の許可リスト。
  */
 
 /** 許可タグ: marked が生成するタグ + 仕様の許可 HTML */
 export const ALLOWED_TAGS: string[] = [
-  // marked 生成
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a', 'ul', 'ol', 'li', 'blockquote',
   'pre', 'code', 'em', 'strong', 'del', 'table', 'thead', 'tbody', 'tr', 'td', 'th',
   'hr', 'br', 'img', 'sup',
-  // 仕様の許可 HTML
   'div', 'span', 'tfoot', 'caption', 'colgroup', 'col', 'details', 'summary',
   'ruby', 'rt', 'rp', 'sub', 'kbd', 'mark', 'figure', 'figcaption',
+  'input',
 ];
 
-/** 中身ごと除去するタグ（それ以外はタグを外してテキストを残す） */
+/** 中身ごと除去するタグ */
 export const DROP_WITH_CONTENT: string[] = ['script', 'style', 'iframe', 'form'];
 
-/**
- * class 許可リスト。自前レンダラ・infobox・global.css・各ページで使うクラスを洗い出したもの。
- * これ以外の class は除去する。
- */
-export const ALLOWED_CLASSES: string[] = [
-  // render.ts の専用記法・脚注・バッジ
-  'wikitable', 'infobox', 'directive', 'directive-warning', 'directive-note', 'directive-title',
-  'sources', 'sources-title', 'llm-notice', 'llm-notice-icon', 'llm-label',
-  'verify-line', 'verify-badge', 'collapse-block', 'collapse-body',
+/** 本文で使える class（タグごと） */
+export const USER_CLASSES: Record<string, string[]> = {
+  div: ['directive', 'directive-warning', 'directive-note', 'directive-title'],
+  span: ['status-badge', 'status-ok', 'status-partial', 'status-ng', 'status-unknown'],
+  table: ['wikitable'],
+  td: ['align-left', 'align-center', 'align-right'],
+  th: ['align-left', 'align-center', 'align-right'],
+};
+
+/** システム用の class。目印（data-stl-sys）がある要素にだけ残す */
+export const SYSTEM_CLASSES: string[] = [
+  'llm-notice', 'llm-notice-icon', 'llm-label',
+  'verify-line', 'verify-badge',
   'footnotes', 'footnote-ref', 'footnote-back',
-  'status-badge', 'status-ok', 'status-partial', 'status-ng', 'status-unknown',
-  'redlink',
-  // infobox.ts の動作状況表
-  'status-table', 'status-legend', 'status-cell-ok', 'status-cell-partial', 'status-cell-ng', 'status-cell-unknown',
-  // BaseLayout / ページ側で使うクラス（本文 HTML に混ざっても壊れないよう許可）
-  'site-header', 'site-logo', 'site-logo-mark', 'site-search', 'search-suggestions', 'sug-meta',
-  'header-links', 'layout', 'sidebar-left', 'sidebar-right', 'main-column', 'article',
-  'page-tabs', 'active', 'category-bar', 'cat-label', 'site-footer',
-  'toc', 'toc-list', 'toc-h3', 'mw-section-heading', 'mw-section-body', 'mobile-section-toggle',
-  'hidden', 'open',
+  'redlink', 'infobox', 'status-table', 'status-legend',
+  'status-cell-ok', 'status-cell-partial', 'status-cell-ng', 'status-cell-unknown',
+  'sources', 'sources-title', 'collapse-block', 'collapse-body',
 ];
+const SYSTEM_SET = new Set(SYSTEM_CLASSES);
+
+/** 論理メディアパス /m/<sha256>.<ext> の形 */
+export const MEDIA_PATH_RE = /^\/m\/[0-9a-f]{64}\.[a-z0-9]{2,5}$/;
+
+function prePass(html: string): string {
+  const doc = parseDocument(html);
+  const elements = DomUtils.findAll(() => true, doc.children);
+  for (const el of elements) {
+    const attribs = el.attribs ?? {};
+    const marked = attribs['data-stl-sys'] === SYS_NONCE;
+    if ('data-stl-sys' in attribs) delete attribs['data-stl-sys'];
+
+    // システム用 class は目印がある要素だけに残す
+    if (attribs.class) {
+      const classes = attribs.class.split(/\s+/).filter(Boolean);
+      const kept = classes.filter((c) => !SYSTEM_SET.has(c) || marked);
+      if (kept.length) attribs.class = kept.join(' ');
+      else delete attribs.class;
+    }
+
+    // id は目印がある要素だけそのまま。利用者の id には u- を付ける
+    if (attribs.id && !marked) {
+      attribs.id = `u-${attribs.id}`;
+    }
+
+    if (el.name === 'img') {
+      const src = attribs.src ?? '';
+      if (!MEDIA_PATH_RE.test(src)) delete attribs.src;
+    }
+    if (el.name === 'a') {
+      const href = attribs.href ?? '';
+      // バックスラッシュ（%5C にエンコードされた形も）は除去する
+      if (/[\\\u0000-\u0020]/.test(href) || /%5c/i.test(href)) {
+        delete attribs.href;
+      } else if (/^https:\/\//i.test(href)) {
+        attribs.rel = 'nofollow ugc noopener';
+      }
+    }
+    if (el.name === 'input') {
+      const ok = attribs.type === 'checkbox' && 'disabled' in attribs;
+      if (!ok) DomUtils.removeElement(el);
+    }
+  }
+  return renderDom(doc.children);
+}
 
 const options: sanitizeHtml.IOptions = {
   allowedTags: ALLOWED_TAGS,
@@ -51,18 +100,23 @@ const options: sanitizeHtml.IOptions = {
     th: ['colspan', 'rowspan'],
     col: ['span'],
     details: ['open'],
+    input: ['type', 'checked', 'disabled'],
   },
-  allowedClasses: { '*': ALLOWED_CLASSES },
-  // https のみ許可。相対 URL（/ 始まり・# 始まり）はスキームが無いので通る。
-  // http: / javascript: 等は href/src ごと除去される。
+  allowedClasses: {
+    '*': [...SYSTEM_CLASSES],
+    div: [...(USER_CLASSES.div ?? [])],
+    span: [...(USER_CLASSES.span ?? [])],
+    table: [...(USER_CLASSES.table ?? [])],
+    td: [...(USER_CLASSES.td ?? [])],
+    th: [...(USER_CLASSES.th ?? [])],
+  },
   allowedSchemes: ['https'],
   allowedSchemesByTag: { img: ['https'] },
   allowProtocolRelative: false,
   nonTextTags: DROP_WITH_CONTENT,
-  // <llm> は許可リストに入れない（仕様: 公開側で除去前提）
   disallowedTagsMode: 'discard',
 };
 
 export function sanitize(html: string): string {
-  return sanitizeHtml(html ?? '', options);
+  return sanitizeHtml(prePass(html ?? ''), options);
 }
