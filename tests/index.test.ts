@@ -82,10 +82,11 @@ describe('build-index の出力', () => {
     expect(red['zenpad-3s-10']).toBe('z581kl');
   });
 
-  it('catgraph にカテゴリ関係がある', () => {
+  it('catgraph にカテゴリ関係があり、所属は catmembers にある', () => {
     const cg = readJson('catgraph.json');
     expect(cg.categories['tablet']).toBeTruthy();
-    expect(cg.directMembers['tablet']).toContain('z581kl');
+    const members = readJson(`catmembers/${shardKey('tablet')}.json`);
+    expect(members['tablet']).toContain('z581kl');
   });
 
   it('backlinks に逆引きがある', () => {

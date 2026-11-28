@@ -47,8 +47,8 @@
 ヘッダーの即時候補（`src/scripts/suggest.ts`）が使い、問い合わせ側も
 同じ規則でキーを求めてシャードを並列に取る。
 
-s/、names/、idx/、backlinks/、redirects/ のシャードが 180KB を超える
-場合は分割される（W-17）。本体ファイルは `{"split": N}` になり、
+s/、names/、idx/、backlinks/、redirects/、catmembers/ のシャードが
+180KB を超える場合は分割される（W-17）。本体ファイルは `{"split": N}` になり、
 中身は `<名前>.0.json` 〜 `<名前>.<N-1>.json` に入る（配列は要素の分割、
 オブジェクトは項目の分割）。読む側は本体がこの形なら分割分を全て
 読んで結合する。
@@ -74,10 +74,15 @@ s/、names/、idx/、backlinks/、redirects/ のシャードが 180KB を超え�
 ```json
 {
   "categories": { "<slug>": { "name": "...", "collection": "category",
-                              "parents": ["..."], "children": ["..."] } },
-  "directMembers": { "<カテゴリslug>": ["<所属ページslug>", "..."] }
+                              "parents": ["..."], "children": ["..."] } }
 }
 ```
+
+## catmembers/<シャード>.json — カテゴリの所属一覧
+
+`{ "<カテゴリslug>": ["<所属ページslug>", "..."] }`。
+シャードはカテゴリ slug の先頭2文字。所属は全ページ分になるため
+catgraph.json とは分け、大きい場合は他シャードと同じく分割される。
 
 ## backlinks/<シャード>.json — 逆引き
 

@@ -163,12 +163,16 @@ function main() {
       };
     }
   }
-  put('catgraph.json', {
-    categories,
-    directMembers: Object.fromEntries(
-      [...g.directMembers].map(([k, v]) => [k, [...new Set(v.map((p) => p.slug))]]),
-    ),
-  });
+  put('catgraph.json', { categories });
+  // 所属一覧は別ファイルに分ける（カテゴリ数が少なくても所属は全ページ分に
+  // なるため、catgraph.json が 200KB を超えてしまう、W-17）
+  const memberShards = new Map();
+  for (const [k, v] of g.directMembers) {
+    const key = shardKey(k);
+    if (!memberShards.has(key)) memberShards.set(key, {});
+    memberShards.get(key)[k] = [...new Set(v.map((p) => p.slug))];
+  }
+  for (const [k, obj] of memberShards) put(`catmembers/${k}.json`, obj);
 
   // ---- backlinks/（関連＋本文リンク。リンクは描画時に集めたものと等価な
   // コード範囲を除いた抽出で得る、N-20） ----
@@ -282,7 +286,7 @@ function main() {
   // s/ names/ idx/ backlinks/ redirects/ のうち上限を超えるものは、
   // 本体を {"split": N} にし、中身を <名前>.<番号>.json へ分ける。
   const SPLIT_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024);
-  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects)\//.test(rel));
+  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers)\//.test(rel));
   for (const rel of splitTargets) {
     const content = files.get(rel);
     if (Buffer.byteLength(content) <= SPLIT_LIMIT) continue;
