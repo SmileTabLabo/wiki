@@ -21,7 +21,7 @@ function origin(v) {
 
 export const siteConfig = {
   /** 公開サイトのオリジン */
-  SITE_ORIGIN: origin(str('SITE_ORIGIN', 'https://stl.pages.dev')),
+  SITE_ORIGIN: origin(str('SITE_ORIGIN', 'https://smiletablabo.pages.dev')),
   /** 基準パス（GitHub Pages のプロジェクトサイト等で接頭辞が付く場合） */
   SITE_BASE: basePath(str('SITE_BASE', '/')),
   /** 検索索引を置く別プロジェクトのオリジン */

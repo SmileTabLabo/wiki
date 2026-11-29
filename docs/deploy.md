@@ -6,7 +6,7 @@
 
 | 環境変数 | 既定値 | 意味 |
 |---|---|---|
-| `SITE_ORIGIN` | `https://stl.pages.dev` | 公開オリジン |
+| `SITE_ORIGIN` | `https://smiletablabo.pages.dev` | 公開オリジン |
 | `SITE_BASE` | `/` | ベースパス |
 | `SEARCH_ORIGIN` | `https://stl-search.pages.dev` | 検索プロジェクトのオリジン |
 | `EDITOR_ORIGIN` | （空＝同一オリジン） | 編集バックエンドのオリジン |

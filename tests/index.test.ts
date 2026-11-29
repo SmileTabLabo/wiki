@@ -113,7 +113,7 @@ describe('build-index の出力', () => {
 
   it('_headers がある', () => {
     const h = fs.readFileSync(path.join(out, '_headers'), 'utf-8');
-    expect(h).toContain('Access-Control-Allow-Origin: https://stl.pages.dev');
+    expect(h).toContain('Access-Control-Allow-Origin: https://smiletablabo.pages.dev');
   });
 });
 
