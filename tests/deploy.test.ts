@@ -82,7 +82,7 @@ describe('headers', () => {
   });
   it('検索用は CORS とキャッシュ', () => {
     const h = searchHeaders();
-    expect(h).toContain('Access-Control-Allow-Origin: https://smiletablabo.pages.dev');
+    expect(h).toContain('Access-Control-Allow-Origin: *');
     expect(h).toContain('Cache-Control: public, max-age=60');
   });
 });

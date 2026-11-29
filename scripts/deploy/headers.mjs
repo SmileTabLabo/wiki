@@ -50,8 +50,10 @@ export function siteHeaders() {
 
 /** 検索プロジェクトの _headers（W-19） */
 export function searchHeaders() {
+  // 索引は公開データで、取得元は公開サイトと編集システムの 2 オリジンある。
+  // ACAO は 1 値しか書けないため、公開データとして * にする（UI 監査）。
   return `/*
-  Access-Control-Allow-Origin: ${siteConfig.SITE_ORIGIN}
+  Access-Control-Allow-Origin: *
   Cache-Control: public, max-age=60
   X-Content-Type-Options: nosniff
 `;

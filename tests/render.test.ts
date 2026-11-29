@@ -21,7 +21,7 @@ describe('renderMarkdown', () => {
     expect(html).toContain('<a href="/mt8176/">MediaTek MT8176</a>');
     expect(html).toContain('<a href="/z581kl/">ASUS ZenPad 3S 10</a>');
     expect(html).toContain('class="redlink"');
-    expect(html).toContain('/admin/new?slug=no-such-page');
+    expect(html).toContain('/admin/#/new?slug=no-such-page');
     expect(links).toContain('mt8176');
   });
 

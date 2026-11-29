@@ -17,8 +17,8 @@ describe('url', () => {
     expect(searchPageUrl('a b&c')).toBe('/search/?q=a%20b%26c');
   });
   it('editUrl / newPageUrl', () => {
-    expect(editUrl('z581kl')).toBe('https://stl-editor.smiletablabo.workers.dev/admin/edit/z581kl');
-    expect(newPageUrl('new-page')).toBe('https://stl-editor.smiletablabo.workers.dev/admin/new?slug=new-page');
+    expect(editUrl('device', 'z581kl')).toBe('https://stl-editor.smiletablabo.workers.dev/admin/#/edit/device/z581kl');
+    expect(newPageUrl('new-page')).toBe('https://stl-editor.smiletablabo.workers.dev/admin/#/new?slug=new-page');
   });
   it('historyUrl / commitUrl', () => {
     expect(historyUrl('content/device/z581kl.md')).toBe(

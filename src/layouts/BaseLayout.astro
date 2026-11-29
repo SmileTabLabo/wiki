@@ -48,7 +48,7 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
         <ul class="search-suggestions" id="search-suggestions"></ul>
       </div>
       <nav class="header-links">
-        {isArticle && <a href={editUrl(slug!)}>編集</a>}
+        {isArticle && <a href={editUrl(collection ?? 'page', slug!)}>編集</a>}
       </nav>
     </header>
 
@@ -80,7 +80,7 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
         {isArticle && (
           <nav class="page-tabs">
             <a href={pageUrl(slug!)} class="active">ページ</a>
-            <a href={editUrl(slug!)}>編集</a>
+            <a href={editUrl(collection ?? 'page', slug!)}>編集</a>
             <a href={historyUrl(`content/${collection ?? 'page'}/${slug!}.md`)}>履歴</a>
           </nav>
         )}

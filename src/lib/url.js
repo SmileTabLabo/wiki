@@ -54,14 +54,14 @@ export function searchPageUrl(query) {
   return `${BASE}search/${q}`;
 }
 
-/** 編集画面の URL */
-export function editUrl(slug) {
-  return `${siteConfig.EDITOR_ORIGIN}/admin/edit/${enc(slug)}`;
+/** 編集画面の URL（編集側はハッシュルーティング。collection が必須） */
+export function editUrl(collection, slug) {
+  return `${siteConfig.EDITOR_ORIGIN}/admin/#/edit/${enc(collection)}/${enc(slug)}`;
 }
 
-/** 新規作成画面の URL（赤リンクの行き先） */
+/** 新規作成画面の URL（赤リンクの行き先。slug は事前入力として渡す） */
 export function newPageUrl(slug) {
-  return `${siteConfig.EDITOR_ORIGIN}/admin/new?slug=${enc(slug)}`;
+  return `${siteConfig.EDITOR_ORIGIN}/admin/#/new?slug=${enc(slug)}`;
 }
 
 /** GitHub 上のファイル履歴の URL */

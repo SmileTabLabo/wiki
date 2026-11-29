@@ -6,7 +6,7 @@ export declare function recentUrl(page?: number): string;
 export declare function assetUrl(p: string): string;
 export declare function searchUrl(p: string): string;
 export declare function searchPageUrl(query?: string): string;
-export declare function editUrl(slug: string): string;
+export declare function editUrl(collection: string, slug: string): string;
 export declare function newPageUrl(slug: string): string;
 export declare function historyUrl(contentPath: string): string;
 export declare function commitUrl(sha: string): string;
