@@ -27,7 +27,7 @@ export const siteConfig = {
   /** 検索索引を置く別プロジェクトのオリジン */
   SEARCH_ORIGIN: origin(str('SEARCH_ORIGIN', 'https://stl-search.pages.dev')),
   /** 編集システムのオリジン。空なら公開サイトと同じオリジン */
-  EDITOR_ORIGIN: origin(str('EDITOR_ORIGIN', '')),
+  EDITOR_ORIGIN: origin(str('EDITOR_ORIGIN', 'https://stl-editor.smiletablabo.workers.dev')),
   /** コンテンツのリポジトリ */
   GITHUB_REPO: str('GITHUB_REPO', 'SmileTabLabo/wiki'),
   GITHUB_BRANCH: str('GITHUB_BRANCH', 'master'),
