@@ -9,10 +9,21 @@ function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/** 最近の更新の行一覧 HTML（コミット単位） */
+/** 最近の更新の行一覧 HTML（日付でまとめ、行はコミット単位） */
 export function recentListHtml(rows: RecentRow[]): string {
   if (!rows.length) return '<p>更新履歴がありません。</p>';
-  const items = rows.map((r) => {
+  let html = '';
+  let openDate = '';
+  let items: string[] = [];
+  const flush = () => {
+    if (items.length) html += `<h3>${esc(openDate)}</h3><ul>${items.join('')}</ul>`;
+    items = [];
+  };
+  for (const r of rows) {
+    if (r.date !== openDate) {
+      flush();
+      openDate = r.date;
+    }
     const changes = r.changes
       .map((c) =>
         c.deleted
@@ -20,24 +31,26 @@ export function recentListHtml(rows: RecentRow[]): string {
           : `<a href="${pageUrl(c.slug)}">${esc(cleanText(c.name))}</a>`,
       )
       .join('、');
+    const time = r.time ? ` ${esc(r.time)}` : '';
     const subject = r.subject
       ? r.hash
         ? ` <a href="${commitUrl(r.hash)}">${esc(cleanText(r.subject))}</a>`
         : ` ${esc(cleanText(r.subject))}`
       : '';
     const author = r.author ? ` <span>${esc(cleanText(r.author))}</span>` : '';
-    return `<li><span>${esc(r.date)}</span>${subject}${author}<br />${changes}</li>`;
-  });
-  return `<ul>${items.join('')}</ul>`;
+    items.push(`<li>${changes}${time}${subject}${author}</li>`);
+  }
+  flush();
+  return html;
 }
 
 export function recentNavHtml(current: number, totalPages: number): string {
   if (totalPages <= 1) return '';
   const parts: string[] = [];
   if (current > 1) parts.push(`<a href="${recentUrl(current - 1)}">前へ</a>`);
-  parts.push(`<span>${current} / ${totalPages}</span>`);
+  parts.push(`<span aria-current="page">${current} / ${totalPages}</span>`);
   if (current < totalPages) parts.push(`<a href="${recentUrl(current + 1)}">次へ</a>`);
-  return `<nav class="pagination"${sysAttr}>${parts.join(' ')}</nav>`;
+  return `<nav class="stl-pagination" aria-label="ページ送り"${sysAttr}>${parts.join(' ')}</nav>`;
 }
 
 /**

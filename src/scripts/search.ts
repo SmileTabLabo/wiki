@@ -1,7 +1,9 @@
 // 全文検索ページ（W-18）。転置索引のシャードを取得し、
 // AND + tf-idf で並べ、DOM は textContent と <mark> 分割だけで作る。
+// 結果は20件ずつ表示し、「さらに表示」で doc シャードだけを追加取得する。
 import { tokenize } from '../lib/tokenize.js';
 import { fnv1a, shardOf, scoreResults, scoreResultsOr, capTerms } from '../lib/search-core.js';
+import { collectionLabel } from '../lib/collections.js';
 
 const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
 const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
@@ -9,6 +11,9 @@ const form = document.getElementById('fulltext-form') as HTMLFormElement | null;
 const input = document.getElementById('fulltext-input') as HTMLInputElement | null;
 const results = document.getElementById('search-results');
 const status = document.getElementById('search-status');
+const more = document.getElementById('search-more');
+const PAGE_SIZE = 20;
+type DocEntry = [string, string, string?];
 
 interface Manifest {
   hash: string;
@@ -114,7 +119,8 @@ function excerptNodes(excerpt: string, tokens: string[]): Node[] {
 async function runSearch(q: string) {
   if (!results || !status) return;
   results.replaceChildren();
-  status.textContent = '';
+  if (more) more.replaceChildren();
+  status.textContent = '検索中…';
   const allTokens = [...new Set(tokenize(q))];
   if (!allTokens.length) {
     status.textContent = '検索語を入力してください。';
@@ -164,8 +170,7 @@ async function runSearch(q: string) {
     ranked = scoreResultsOr(postingsList, manifest.docCount);
     orFallback = ranked.length > 0;
   }
-  const hits = ranked.slice(0, 20);
-  if (!hits.length) {
+  if (!ranked.length) {
     // 漢字1文字だけの問い合わせは bigram 索引ではほぼ一致しない（N-16）
     const singleCjk = usedTokens.length === 1 && usedTokens[0].length === 1;
     status.textContent = singleCjk
@@ -173,40 +178,64 @@ async function runSearch(q: string) {
       : '一致するページはありません。';
     return;
   }
-  status.textContent = truncated
-    ? `${hits.length} 件（検索語が多いため先頭の一部で検索しました）`
+  const note = truncated
+    ? '（検索語が多いため先頭の一部で検索しました）'
     : orFallback
-      ? `${hits.length} 件（一部の語で一致したページを表示しています）`
-      : `${hits.length} 件`;
-  const docShardsNeeded = new Map<number, string[]>();
-  for (const h of hits) {
-    const n = shardOf(h.slug, manifest.docShards);
-    if (!docShardsNeeded.has(n)) docShardsNeeded.set(n, []);
-    docShardsNeeded.get(n)!.push(h.slug);
-  }
-  const docs = new Map<string, [string, string]>();
-  await Promise.all(
-    [...docShardsNeeded.keys()].map(async (n) => {
-      const shard = await loadShard(`d/${n}.json`, manifest.hash, false);
-      if (shard) for (const [slug, v] of Object.entries(shard)) docs.set(slug, v as [string, string]);
-    }),
-  );
-  for (const h of hits) {
-    const doc = docs.get(h.slug);
-    const article = document.createElement('article');
-    const h3 = document.createElement('h3');
-    const a = document.createElement('a');
-    a.href = `${siteBase}${h.slug}/`;
-    a.textContent = doc?.[0] ?? h.slug;
-    h3.appendChild(a);
-    article.appendChild(h3);
-    if (doc?.[1]) {
-      const p = document.createElement('p');
-      for (const node of excerptNodes(doc[1], usedTokens)) p.appendChild(node);
-      article.appendChild(p);
+      ? '（一部の語で一致したページを表示しています）'
+      : '';
+  let shown = 0;
+  const renderBatch = async () => {
+    const batch = ranked.slice(shown, shown + PAGE_SIZE);
+    const docShardsNeeded = new Map<number, string[]>();
+    for (const h of batch) {
+      const n = shardOf(h.slug, manifest.docShards);
+      if (!docShardsNeeded.has(n)) docShardsNeeded.set(n, []);
+      docShardsNeeded.get(n)!.push(h.slug);
     }
-    results.appendChild(article);
-  }
+    const docs = new Map<string, DocEntry>();
+    await Promise.all(
+      [...docShardsNeeded.keys()].map(async (n) => {
+        const shard = await loadShard(`d/${n}.json`, manifest.hash, false);
+        if (shard) for (const [slug, v] of Object.entries(shard)) docs.set(slug, v as DocEntry);
+      }),
+    );
+    for (const h of batch) {
+      const doc = docs.get(h.slug);
+      const li = document.createElement('li');
+      const h3 = document.createElement('h3');
+      const a = document.createElement('a');
+      a.href = `${siteBase}${h.slug}/`;
+      a.textContent = doc?.[0] ?? h.slug;
+      h3.appendChild(a);
+      if (doc?.[2]) {
+        const span = document.createElement('span');
+        span.className = 'search-result-collection';
+        span.textContent = collectionLabel(doc[2]);
+        h3.appendChild(span);
+      }
+      li.appendChild(h3);
+      if (doc?.[1]) {
+        const p = document.createElement('p');
+        for (const node of excerptNodes(doc[1], usedTokens)) p.appendChild(node);
+        li.appendChild(p);
+      }
+      results.appendChild(li);
+    }
+    shown += batch.length;
+    status.textContent = `上位 ${shown} 件を表示（全 ${ranked.length} 件）${note}`;
+    if (more) {
+      more.replaceChildren();
+      if (shown < ranked.length) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'stl-button';
+        btn.textContent = 'さらに表示';
+        btn.addEventListener('click', () => void renderBatch());
+        more.appendChild(btn);
+      }
+    }
+  };
+  await renderBatch();
 }
 
 if (form && input) {

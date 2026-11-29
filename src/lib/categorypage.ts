@@ -1,5 +1,6 @@
 import { getGraph, isCategoryPage } from './graph';
 import { pageUrl, allMembersUrl } from './url.js';
+import { collectionLabel } from './collections.js';
 // @ts-ignore JS モジュール
 import { cleanText } from './slug.js';
 import { sysAttr } from './sysmark';
@@ -39,7 +40,7 @@ export function directMembersHtml(category: PageEntry, limit = MEMBERS_PER_PAGE)
   }
   let html = '';
   for (const [col, ps] of [...byCollection.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    html += `<h3>${esc(col)}</h3>${memberListHtml(ps)}`;
+    html += `<h3>${esc(collectionLabel(col))}</h3>${memberListHtml(ps)}`;
   }
   if (total === 0) html = '<p>所属ページはありません。</p>';
   return { html, total, pages };
@@ -74,9 +75,9 @@ export function paginationNavHtml(opts: {
     opts.kind === 'direct' ? pageUrl(opts.slug, { page: n }) : allMembersUrl(opts.slug, n);
   const parts: string[] = [];
   if (opts.current > 1) parts.push(`<a href="${url(opts.current - 1)}">前へ</a>`);
-  parts.push(`<span>${opts.current} / ${opts.pages}</span>`);
+  parts.push(`<span aria-current="page">${opts.current} / ${opts.pages}</span>`);
   if (opts.current < opts.pages) parts.push(`<a href="${url(opts.current + 1)}">次へ</a>`);
-  return `<nav class="pagination"${sysAttr}>${parts.join(' ')}</nav>`;
+  return `<nav class="stl-pagination" aria-label="ページ送り"${sysAttr}>${parts.join(' ')}</nav>`;
 }
 
 export function headLinksFor(opts: {

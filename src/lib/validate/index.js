@@ -21,7 +21,7 @@ export const RULES = {
     'hr', 'br', 'img', 'sup',
     'div', 'span', 'tfoot', 'caption', 'colgroup', 'col', 'details', 'summary',
     'ruby', 'rt', 'rp', 'sub', 'kbd', 'mark', 'figure', 'figcaption',
-    'input',
+    'input', 'svg', 'path', 'g',
   ],
   /** 中身ごと除去するタグ */
   dropWithContent: ['script', 'style', 'iframe', 'form'],
@@ -41,6 +41,9 @@ export const RULES = {
     'redlink', 'infobox', 'status-table', 'status-legend',
     'status-cell-ok', 'status-cell-partial', 'status-cell-ng', 'status-cell-unknown',
     'sources', 'sources-title', 'collapse-block', 'collapse-body',
+    'stl-message', 'stl-message--notice', 'stl-message--warning', 'stl-message--error',
+    'stl-message--success', 'stl-message-icon', 'stl-message-body', 'stl-message-title',
+    'stl-table-wrap', 'stl-section-edit', 'stl-chip', 'media-missing', 'stl-pagination',
   ],
   /** 論理メディアパス /m/<sha256>.<ext> の形 */
   mediaPathPattern: '^\\/m\\/[0-9a-f]{64}\\.[a-z0-9]{2,5}$',

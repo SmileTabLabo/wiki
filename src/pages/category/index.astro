@@ -1,15 +1,46 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { loadPages } from '../../lib/content';
+import { loadPages, loadRedirects, asArray } from '../../lib/content';
+import { getGraph } from '../../lib/graph';
 import { pageUrl } from '../../lib/url.js';
 import { cleanText } from '../../lib/slug.js';
+
 const categories = loadPages().filter((p) => p.collection === 'category');
+const graph = getGraph(loadRedirects());
+const bySlug = new Map(categories.map((c) => [c.slug, c]));
+const nameOf = (slug: string) =>
+  cleanText(String(bySlug.get(slug)?.data.name ?? graph.pageName(slug) ?? slug));
+const countOf = (slug: string) => graph.allMembers(slug).length;
+
+// 親子階層の入れ子リストにする。親がカテゴリ集合に無いものは最上位に置く
+const childSlugs = (slug: string) =>
+  (graph.catChildren.get(slug) ?? []).filter((s) => bySlug.has(s));
+const hasParentInSet = (slug: string) =>
+  asArray(bySlug.get(slug)?.data.parents).some((p) => bySlug.has(String(p)));
+const roots = categories.filter((c) => !hasParentInSet(c.slug)).map((c) => c.slug);
+
+function treeHtml(slug: string, seen: Set<string>): string {
+  if (seen.has(slug)) return '';
+  seen.add(slug);
+  const kids = childSlugs(slug);
+  const children = kids.length
+    ? `<ul>${kids.map((k) => treeHtml(k, seen)).join('')}</ul>`
+    : '';
+  const c = bySlug.get(slug);
+  return `<li><a href="${pageUrl(slug)}">${nameOf(slug)}</a>（${countOf(slug)}件）${c?.virtual ? '（未作成・自動生成）' : ''}${children}</li>`;
+}
+const seen = new Set<string>();
+const rootsHtml = roots.map((r) => treeHtml(r, seen)).join('');
+// 循環などで木に入らなかったものは平らに補う
+const restHtml = categories
+  .filter((c) => !seen.has(c.slug))
+  .map((c) => treeHtml(c.slug, seen))
+  .join('');
 ---
+
 <BaseLayout title="カテゴリ一覧">
   <h1>カテゴリ一覧</h1>
   <ul>
-    {categories.map((c) => (
-      <li><a href={pageUrl(c.slug)}>{cleanText(String(c.data.name ?? c.slug))}</a>{c.virtual ? '（未作成・自動生成）' : ''}</li>
-    ))}
+    <Fragment set:html={rootsHtml + restHtml} />
   </ul>
 </BaseLayout>

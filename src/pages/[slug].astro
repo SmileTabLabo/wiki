@@ -7,7 +7,8 @@ import {
 import { esc } from '../lib/md/context';
 import { renderMarkdown } from '../lib/render';
 import { infoboxHtml, statusTableHtml } from '../lib/infobox';
-import { pageUpdatedStr } from '../lib/gitlog';
+import { pageUpdatedStr, lastCommitForPage } from '../lib/gitlog';
+import { siteConfig } from '../../site.config.mjs';
 import { sanitize } from '../lib/sanitize';
 import { sysAttr } from '../lib/sysmark';
 import { resolveMediaInHtml } from '../lib/media';
@@ -15,7 +16,7 @@ import { getGraph, CATEGORY_COLLECTIONS } from '../lib/graph';
 import {
   directMembersHtml, childCategoriesHtml, paginationNavHtml, headLinksFor,
 } from '../lib/categorypage';
-import { pageUrl, allMembersUrl, backlinksUrl } from '../lib/url.js';
+import { pageUrl, allMembersUrl, backlinksUrl, editUrl } from '../lib/url.js';
 import { cleanText } from '../lib/slug.js';
 import { shouldRender } from '../lib/renderlist';
 
@@ -37,6 +38,7 @@ const isCategory = CATEGORY_COLLECTIONS.has(page.collection) ||
 const rendered = renderMarkdown(page.body, {
   sanitize: false,
   reservedIds: ['動作状況', '子カテゴリ', '所属ページ', '逆引き'],
+  sectionEditBase: editUrl(page.collection, page.slug),
 });
 for (const w of rendered.warnings) {
   console.warn(`[build] ${page.slug}: ${w}`);
@@ -89,9 +91,13 @@ const categories = catSlugs.map((c: any) => ({
   name: cleanText(graph.pageName(String(c)) ?? String(c)),
 }));
 const updated = pageUpdatedStr(page);
+const lastCommit = lastCommitForPage(page);
+const revisionUrl = lastCommit
+  ? `https://github.com/${siteConfig.GITHUB_REPO}/blob/${lastCommit.hash}/${page.path}`
+  : '';
 ---
 
-<BaseLayout title={name} slug={page.slug} collection={page.collection} toc={toc} categories={categories} updated={updated} links={headLinks}>
+<BaseLayout title={name} slug={page.slug} collection={page.collection} toc={toc} categories={categories} updated={updated} revisionUrl={revisionUrl} links={headLinks}>
   <h1>{name}</h1>
   <Fragment set:html={bodyHtml} />
 </BaseLayout>

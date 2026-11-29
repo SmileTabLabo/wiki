@@ -73,7 +73,8 @@
   display: block; padding: var(--spacing-35) var(--spacing-75); color: var(--color-base);
   font-size: var(--font-size-small); line-height: var(--line-height-small);
 }
-.search-suggestions li a:hover, .search-suggestions li a[aria-selected='true'] { background: var(--background-color-interactive-subtle); text-decoration: none; }
+.search-suggestions li a:hover { text-decoration: none; }
+.search-suggestions li[aria-selected='true'] { background: var(--background-color-interactive-subtle); }
 .search-suggestions .sug-meta { color: var(--color-subtle); font-size: var(--font-size-x-small); }
 .search-suggestions .sug-status { padding: var(--spacing-35) var(--spacing-75); color: var(--color-subtle); font-size: var(--font-size-small); }
 .search-suggestions .sug-fulltext { border-top: 1px solid var(--border-color-muted); margin-top: var(--spacing-25); }
@@ -127,6 +128,16 @@
   padding: 0 var(--spacing-50); font-size: var(--font-size-small); line-height: var(--line-height-small);
   background: var(--background-color-neutral-subtle); color: var(--color-base); vertical-align: middle;
 }
+
+/* ===== 全文検索ページ ===== */
+.search-form { display: flex; gap: var(--spacing-50); max-width: 560px; }
+.search-form .stl-input { flex: 1; min-width: 0; }
+.search-results { list-style: none; margin: var(--spacing-100) 0; padding: 0; }
+.search-results li { margin: 0 0 var(--spacing-100); }
+.search-results h3 { font-size: var(--font-size-large); line-height: var(--line-height-large); margin: 0 0 var(--spacing-12); }
+.search-results p { font-size: var(--font-size-small); line-height: var(--line-height-small); margin: 0; }
+.search-result-collection { font-size: var(--font-size-small); color: var(--color-subtle); margin-left: var(--spacing-50); }
+.search-results mark { background: var(--background-color-warning-subtle); color: inherit; padding: 0 1px; }
 
 /* ===== ページ送り ===== */
 .stl-pagination { display: flex; gap: var(--spacing-50); align-items: center; font-size: var(--font-size-small); margin: var(--spacing-100) 0; }

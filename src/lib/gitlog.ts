@@ -54,6 +54,13 @@ const dateFmt = new Intl.DateTimeFormat('ja-JP', {
   day: '2-digit',
 });
 
+const timeFmt = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 /** unix 秒 → YYYY-MM-DD（Asia/Tokyo） */
 export function formatDate(unixSec: number): string {
   const parts = dateFmt.formatToParts(new Date(unixSec * 1000));
@@ -92,6 +99,8 @@ export interface RecentRowChange {
 export interface RecentRow {
   hash: string;
   date: string;
+  /** HH:mm（Asia/Tokyo）。フォールバック行では空 */
+  time: string;
   subject: string;
   /** Co-authored-by の名前があればそれ、無ければコミット作者名 */
   author: string;
@@ -132,6 +141,7 @@ function commitRow(c: GitCommit, bySlug: Map<string, PageEntry>): RecentRow {
   return {
     hash: c.hash,
     date: formatDate(c.time),
+    time: timeFmt.format(new Date(c.time * 1000)),
     subject: c.subject,
     author: authorName(c),
     changes,
@@ -152,7 +162,7 @@ function fallbackRows(): RecentRow[] {
       time: Date.parse(updatedStr(p)) || 0,
     }))
     .sort((a, b) => (b as any).time - (a as any).time)
-    .map(({ time, ...row }: any) => row as RecentRow);
+    .map(({ time, ...row }: any) => ({ ...row, time: '' }) as RecentRow);
 }
 
 let rowsCache: { history: GitHistory; pages: PageEntry[]; rows: RecentRow[] } | null = null;

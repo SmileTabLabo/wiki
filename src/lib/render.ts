@@ -6,6 +6,7 @@ import { directiveExtension } from './md/directives';
 import { wikilinkExtension, statusBadgeExtension, STATUS_BADGE } from './md/wikilink';
 import { footnoteDefExtension, footnoteRefExtension } from './md/footnote';
 import { processTokenStream } from './md/llm';
+import { iconSvg } from './icons';
 
 export const STATUS_MAP: Record<string, { label: string; cls: string }> = {
   ...STATUS_BADGE,
@@ -35,7 +36,7 @@ export interface RenderedPage {
 }
 
 const LLM_NOTICE_HTML =
-  `<div class="llm-notice"${sysAttr}><span class="llm-notice-icon"${sysAttr}>i</span>この節は LLM によって書かれた内容を含んでいます。</div>\n`;
+  `<div class="stl-message stl-message--notice llm-notice"${sysAttr}><span class="stl-message-icon"${sysAttr}>${iconSvg('info')}</span><div class="stl-message-body"${sysAttr}>この節は LLM によって書かれた内容を含んでいます。</div></div>\n`;
 
 function htmlToText(html: string): string {
   return html
@@ -63,7 +64,7 @@ function alignClass(align: string | null | undefined): string {
  */
 export function renderMarkdown(
   body: string,
-  opts: { reservedIds?: string[]; sanitize?: boolean } = {},
+  opts: { reservedIds?: string[]; sanitize?: boolean; sectionEditBase?: string } = {},
 ): RenderedPage {
   const ctx = createRenderContext(opts.reservedIds);
   const marked = new Marked({
@@ -84,7 +85,11 @@ export function renderMarkdown(
           ctx.toc.push({ depth: token.depth, text: stripTags(inline), id });
         }
         const notice = token.llmNotice ? LLM_NOTICE_HTML : '';
-        return `<h${token.depth} id="${esc(id)}"${sysAttr}>${inline}</h${token.depth}>\n${notice}`;
+        const editLink =
+          opts.sectionEditBase && (token.depth === 2 || token.depth === 3)
+            ? `<span class="stl-section-edit"${sysAttr}><a href="${esc(opts.sectionEditBase)}?section=${encodeURIComponent(id)}"${sysAttr}>[編集]</a></span>`
+            : '';
+        return `<h${token.depth} id="${esc(id)}"${sysAttr}>${inline}${editLink}</h${token.depth}>\n${notice}`;
       },
       table(token: any) {
         const header = token.header
@@ -96,7 +101,7 @@ export function renderMarkdown(
               `<tr>${r.map((c: any, i: number) => `<td${alignClass(token.align?.[i])}>${(this as any).parser.parseInline(c.tokens)}</td>`).join('')}</tr>`,
           )
           .join('');
-        return `<table class="wikitable"><thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table>\n`;
+        return `<div class="stl-table-wrap" role="region" tabindex="0" aria-label="表"${sysAttr}><table class="wikitable"><thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table></div>\n`;
       },
     },
   });
@@ -110,10 +115,12 @@ export function renderMarkdown(
       .map((id) => {
         const def = ctx.footnoteDefs.get(id) ?? '';
         const defHtml = marked.parseInline(def) as string;
-        return `<li id="fn-${esc(id)}"${sysAttr}>${defHtml} <a href="#fnref-${esc(id)}" class="footnote-back"${sysAttr}>↑</a></li>`;
+        return `<li id="fn-${esc(id)}"${sysAttr}>${defHtml} <a href="#fnref-${esc(id)}" class="footnote-back" aria-label="本文の参照箇所へ戻る"${sysAttr}>↑</a></li>`;
       })
       .join('');
-    html += `<div class="footnotes"${sysAttr}><hr /><ol>${items}</ol></div>`;
+    const fnId = ctx.claimHeadingId('脚注');
+    ctx.toc.push({ depth: 2, text: '脚注', id: fnId });
+    html += `<h2 id="${esc(fnId)}"${sysAttr}>脚注</h2><div class="footnotes"${sysAttr}><ol>${items}</ol></div>`;
   }
 
   // ページ側で他要素とまとめて1回だけサニタイズする場合は sanitize: false（W-11）

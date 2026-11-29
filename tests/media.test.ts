@@ -54,12 +54,12 @@ describe('resolveMedia', () => {
   it('未知のハッシュは null', () => {
     expect(media.resolveMedia(`/m/${'b'.repeat(64)}.png`)).toBeNull();
   });
-  it('HTML の img が差し替わり、未解決はプレースホルダになる', () => {
+  it('HTML の img が差し替わり、未解決は小さな注記になる', () => {
     const html = media.resolveMediaInHtml(
       `<img src="/m/${SHA}.svg"><img src="/m/${'c'.repeat(64)}.png">`,
     );
     expect(html).toContain('cdn.jsdelivr.net');
-    expect(html).toContain('/assets/media-missing.svg');
+    expect(html).toContain('<span class="media-missing">メディアが見つかりません</span>');
     expect(html).toContain('loading="lazy"');
   });
   it('ファイルへのリンク <a href="/m/..."> も解決される（N-9）', () => {

@@ -80,15 +80,7 @@
 .status-table td.status-cell-unknown { background: var(--background-color-neutral); }
 .status-legend { font-size: var(--font-size-small); color: var(--color-subtle); }
 
-/* 専用記法（directive は Message、verify は Chip として描く。旧クラスも同じ見た目に寄せる） */
-.directive {
-  display: block; border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
-  padding: var(--spacing-75) var(--spacing-100); margin: var(--spacing-75) 0;
-  font-size: var(--font-size-medium); line-height: var(--line-height-medium);
-}
-.directive-title { font-weight: bold; margin-bottom: var(--spacing-25); }
-.directive-warning { background: var(--background-color-warning-subtle); border-color: var(--color-warning); }
-.directive-note { background: var(--background-color-notice-subtle); }
+/* 専用記法（warning/note は Message 部品、verify は Chip 部品として描く。components.css 側で定義） */
 .verify-badge {
   display: inline-block; border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
   padding: 0 var(--spacing-50); font-size: var(--font-size-small); line-height: var(--line-height-small);
@@ -134,8 +126,13 @@
 @media (max-width: 639px) { /* --min-width-breakpoint-tablet: 640px の手前 */
   .infobox { float: none; width: 100%; margin: 0 0 var(--spacing-75); }
   .article h2.mw-section-heading {
-    cursor: pointer; position: relative; padding-left: var(--spacing-150);
+    position: relative; padding-left: var(--spacing-150);
     border-bottom: 1px solid var(--border-color-muted);
+  }
+  .mw-section-toggle {
+    display: inline; background: none; border: none; padding: 0; margin: 0;
+    font: inherit; color: inherit; text-align: left; cursor: pointer;
+    min-height: var(--min-size-interactive-touch);
   }
   .article h2.mw-section-heading::before {
     content: ''; position: absolute; left: var(--spacing-12); top: 50%;

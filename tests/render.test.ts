@@ -27,7 +27,7 @@ describe('renderMarkdown', () => {
 
   it('$& を含む警告枠が壊れない', () => {
     const { html } = render(':::warning\n価格は $& と $` と $\' です\n:::');
-    expect(html).toContain('directive-warning');
+    expect(html).toContain('stl-message--warning');
     expect(html).toContain('$&amp;');
   });
 
@@ -41,7 +41,7 @@ describe('renderMarkdown', () => {
   it('入れ子の専用記法', () => {
     const { html } = render(':::collapse{外}\n:::note\n内側\n:::\n:::');
     expect(html).toContain('collapse-block');
-    expect(html).toContain('directive-note');
+    expect(html).toContain('stl-message--notice');
     expect(html).toContain('内側');
   });
 
@@ -111,7 +111,7 @@ describe('renderMarkdown', () => {
 
   it('ディレクティブ内のコードフェンスの ::: では閉じない（N-12）', () => {
     const { html } = render(':::note\n```\n:::\n```\n本文\n:::\n\n外側');
-    expect(html).toContain('directive-note');
+    expect(html).toContain('stl-message--notice');
     expect(html).toContain('外側');
     expect(html).toContain('本文');
   });
@@ -133,7 +133,7 @@ describe('renderMarkdown', () => {
     start = Date.now();
     const { html } = render(many);
     expect(Date.now() - start).toBeLessThan(5000);
-    expect(html.match(/directive-note/g)).toHaveLength(500);
+    expect(html.match(/stl-message--notice/g)).toHaveLength(500);
   }, 30000);
 
   it('最悪ケースの入力が速く終わる', () => {
@@ -152,7 +152,7 @@ describe('renderMarkdown', () => {
     expect(html).toContain('llm-notice');
     expect(html).toContain('verify-badge');
     expect(html).toContain('検証: 実機で確認済み');
-    expect(html).toContain('directive-warning');
+    expect(html).toContain('stl-message--warning');
     expect(html).toContain('sources');
     expect(html).toContain('status-ok');
     expect(toc.some((t) => t.text === '分解')).toBe(true);

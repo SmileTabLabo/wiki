@@ -1,6 +1,9 @@
-// 構造化検索の即時候補（W-12）。
+// 構造化検索の即時候補（TypeaheadSearch、W-12）。
+// APG Combobox パターン：矢印キーで候補を移動し、Enter で開く（選択が無ければ全文検索）、
+// Esc で閉じる。候補の状態は aria-live でも読み上げる。
 // DOM は createElement と textContent だけで組み立てる（innerHTML は使わない）。
 import { normalizeText, queryKeys } from '../lib/normalize.js';
+import { collectionLabel } from '../lib/collections.js';
 
 type Entry = [string, string, string, string[], string[], string[], string, string[]?];
 
@@ -11,52 +14,94 @@ const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttr
 const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
 
 if (input && list) {
-  const shardCache = new Map<string, Promise<Entry[]>>();
-  let hashPromise: Promise<string> | null = null;
+  const shardCache = new Map<string, Promise<Entry[] | null>>();
+  let hashPromise: Promise<string | null> | null = null;
   let seq = 0;
   let timer: number | undefined;
+  let activeIndex = -1;
+  let optionCount = 0;
 
-  function manifestHash(): Promise<string> {
+  // 読み上げ専用の状態領域
+  const live = document.createElement('span');
+  live.className = 'stl-visually-hidden';
+  live.setAttribute('aria-live', 'polite');
+  input.parentElement?.appendChild(live);
+
+  function manifestHash(): Promise<string | null> {
     if (!hashPromise) {
       hashPromise = fetch(`${origin}/manifest.json`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => (j && typeof j.hash === 'string' ? j.hash : ''))
-        .catch(() => '');
+        .then((j) => (j && typeof j.hash === 'string' ? (j.hash as string) : null))
+        .catch(() => null);
     }
     return hashPromise;
   }
 
-  function loadShard(shard: string): Promise<Entry[]> {
+  function loadShard(shard: string): Promise<Entry[] | null> {
     let p = shardCache.get(shard);
     if (!p) {
       p = manifestHash()
         .then(async (h) => {
+          if (h === null) return null;
           const q = h ? `?h=${h}` : '';
           const getJson = (name: string) =>
-            fetch(`${origin}/s/${encodeURIComponent(name)}${q}`).then((r) => (r.ok ? r.json() : null));
+            fetch(`${origin}/s/${encodeURIComponent(name)}${q}`).then((r) => (r.ok ? r.json() : undefined));
           const first = await getJson(`${shard}.json`);
+          if (first === undefined) return null;
           if (Array.isArray(first)) return first as Entry[];
           // 大きいシャードは {"split": N} + 分割ファイルの形（W-17）
           if (first && typeof first === 'object' && typeof (first as { split?: unknown }).split === 'number') {
             const parts = await Promise.all(
               Array.from({ length: (first as { split: number }).split }, (_, i) => getJson(`${shard}.${i}.json`)),
             );
+            if (parts.some((part) => part === undefined)) return null;
             return parts.flatMap((part) => (Array.isArray(part) ? (part as Entry[]) : []));
           }
           return [] as Entry[];
         })
-        .catch(() => [] as Entry[]);
+        .catch(() => null);
       shardCache.set(shard, p);
     }
     return p;
   }
 
+  function setActive(index: number) {
+    activeIndex = index;
+    const options = list!.querySelectorAll('[role="option"]');
+    options.forEach((el, i) => {
+      el.setAttribute('aria-selected', String(i === index));
+      if (i === index) input!.setAttribute('aria-activedescendant', el.id);
+    });
+    if (index < 0) input!.removeAttribute('aria-activedescendant');
+  }
+
+  function openList() {
+    list!.classList.add('open');
+    input!.setAttribute('aria-expanded', 'true');
+  }
+
   function hide() {
     list!.classList.remove('open');
     list!.replaceChildren();
+    input!.setAttribute('aria-expanded', 'false');
+    input!.removeAttribute('aria-activedescendant');
+    activeIndex = -1;
+    optionCount = 0;
   }
 
-  function show(entries: Entry[], words: string[]) {
+  function statusRow(text: string) {
+    list!.replaceChildren();
+    const li = document.createElement('li');
+    li.className = 'sug-status';
+    li.textContent = text;
+    list!.appendChild(li);
+    openList();
+    live.textContent = text;
+    optionCount = 0;
+    activeIndex = -1;
+  }
+
+  function show(entries: Entry[], words: string[], query: string) {
     const hits = entries
       .filter((e) => {
         const fields = [e[1], e[0], e[2], ...e[3], ...e[4], ...(e[7] ?? [])];
@@ -65,13 +110,21 @@ if (input && list) {
         return words.every((w) => normalized.some((v) => v.includes(w)));
       })
       .slice(0, 8);
+    if (!hits.length) {
+      statusRow('候補はありません');
+      return;
+    }
     list!.replaceChildren();
-    for (const e of hits) {
+    hits.forEach((e, i) => {
       const li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      li.id = `sug-${i}`;
+      li.setAttribute('aria-selected', 'false');
       const a = document.createElement('a');
       a.href = `${siteBase}${e[0]}/`;
+      a.tabIndex = -1;
       a.textContent = e[1];
-      const meta = [e[6], e[2]].filter(Boolean).join(' / ');
+      const meta = [collectionLabel(e[6]), e[2]].filter(Boolean).join(' / ');
       if (meta) {
         const span = document.createElement('span');
         span.className = 'sug-meta';
@@ -79,22 +132,43 @@ if (input && list) {
         a.appendChild(span);
       }
       li.appendChild(a);
+      li.addEventListener('mouseenter', () => setActive(i));
       list!.appendChild(li);
-    }
-    list!.classList.toggle('open', hits.length > 0);
+    });
+    // 末尾に全文検索への項目を置く
+    const fullIndex = hits.length;
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.id = `sug-${fullIndex}`;
+    li.setAttribute('aria-selected', 'false');
+    li.className = 'sug-fulltext';
+    const a = document.createElement('a');
+    a.href = `${siteBase}search/?q=${encodeURIComponent(query)}`;
+    a.tabIndex = -1;
+    a.textContent = `「${query}」を全文検索`;
+    li.appendChild(a);
+    li.addEventListener('mouseenter', () => setActive(fullIndex));
+    list!.appendChild(li);
+    optionCount = fullIndex + 1;
+    setActive(-1);
+    openList();
+    live.textContent = `候補 ${hits.length} 件`;
   }
 
   input.addEventListener('input', () => {
     const mySeq = ++seq;
     window.clearTimeout(timer);
-    const words = input.value
+    const raw = input.value;
+    const words = raw
       .split(/\s+/)
       .map((w) => normalizeText(w))
       .filter((w) => w.length >= 2);
     if (!words.length) {
       hide();
+      live.textContent = '';
       return;
     }
+    statusRow('読み込み中…');
     timer = window.setTimeout(() => {
       // 問い合わせの各語のキーに対応するシャードを並列に取る（N-15）。
       // 3文字以上の語は3文字キーだけを使い、取得を小さくする（M-6）
@@ -104,24 +178,55 @@ if (input && list) {
       }
       Promise.all([...keys].map((k) => loadShard(k))).then((shards) => {
         if (mySeq !== seq) return; // 古い結果は捨てる
+        if (shards.some((s) => s === null)) {
+          statusRow('候補を取得できませんでした');
+          return;
+        }
         const merged = new Map<string, Entry>();
         for (const entries of shards) {
-          for (const e of entries) merged.set(e[0], e);
+          for (const e of entries ?? []) merged.set(e[0], e);
         }
-        show([...merged.values()], words);
+        show([...merged.values()], words, raw.trim());
       });
     }, 150);
   });
 
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      const q = input.value.trim();
-      if (q) location.href = `${siteBase}search/?q=${encodeURIComponent(q)}`;
+    const open = list!.classList.contains('open');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!open || optionCount === 0) return;
+      e.preventDefault();
+      const next =
+        e.key === 'ArrowDown'
+          ? (activeIndex + 1) % optionCount
+          : (activeIndex - 1 + optionCount) % optionCount;
+      setActive(next);
+    } else if (e.key === 'Enter') {
+      if (open && activeIndex >= 0) {
+        const opt = list!.querySelectorAll('[role="option"]')[activeIndex];
+        const a = opt?.querySelector('a');
+        if (a) {
+          e.preventDefault();
+          location.href = a.href;
+        }
+      } else {
+        // 選択が無ければ全文検索（フォーム送信に任せる場合もあるため、既定動作は妨げない）
+        const q = input.value.trim();
+        if (q && !input.form) {
+          e.preventDefault();
+          location.href = `${siteBase}search/?q=${encodeURIComponent(q)}`;
+        }
+      }
+    } else if (e.key === 'Escape') {
+      if (open) {
+        e.preventDefault();
+        hide();
+      }
     }
   });
 
   document.addEventListener('click', (e) => {
-    if (!list.contains(e.target as Node) && e.target !== input) list.classList.remove('open');
+    if (!list.contains(e.target as Node) && e.target !== input) hide();
   });
 }
 }

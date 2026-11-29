@@ -86,13 +86,13 @@ export function infoboxHtml(page: PageEntry): string {
   for (const def of FIELD_DEFS) {
     const v = d[def.key];
     if (v === undefined || v === null || v === '') continue;
-    rows.push(`<tr><th>${def.label}</th><td>${valueHtml(def.key, v)}</td></tr>`);
+    rows.push(`<tr><th scope="row">${def.label}</th><td>${valueHtml(def.key, v)}</td></tr>`);
   }
   // 自由スペック項目
   if (d.specs && typeof d.specs === 'object') {
     for (const [k, v] of Object.entries(d.specs)) {
       if (v === undefined || v === null || v === '') continue;
-      rows.push(`<tr><th>${esc(cleanText(k))}</th><td>${esc(cleanText(String(v)))}</td></tr>`);
+      rows.push(`<tr><th scope="row">${esc(cleanText(k))}</th><td>${esc(cleanText(String(v)))}</td></tr>`);
     }
   }
   if (rows.length === 0) return '';
@@ -121,7 +121,7 @@ export function statusTableHtml(page: PageEntry): string {
     const key = String(v ?? '');
     const label = Object.hasOwn(STATUS_VALUE_LABEL, key) ? STATUS_VALUE_LABEL[key] : '未確認';
     const cls = Object.hasOwn(STATUS_VALUE_CLS, key) ? STATUS_VALUE_CLS[key] : 'status-cell-unknown';
-    return `<tr><th>${esc(cleanText(feature))}</th><td class="${cls}">${esc(label)}</td></tr>`;
+    return `<tr><th scope="row">${esc(cleanText(feature))}</th><td class="${cls}">${esc(label)}</td></tr>`;
   });
   if (rows.length === 0) return '';
   return `<h2 id="動作状況"${sysAttr}>動作状況</h2><table class="wikitable status-table"${sysAttr}><thead><tr><th>機能</th><th>状態</th></tr></thead><tbody>${rows.join('')}</tbody></table><p class="status-legend"${sysAttr}>凡例: 動く / 一部 / 動かない / （空欄）未確認</p>`;

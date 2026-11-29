@@ -1,4 +1,5 @@
 import { sysAttr } from '../sysmark';
+import { iconSvg } from '../icons';
 import { esc, type RenderContext } from './context';
 import { LLM_TAG_AT_END_RE } from './llm';
 
@@ -129,11 +130,13 @@ export function directiveExtension(ctx: RenderContext) {
     renderer(token: any) {
       switch (token.kind) {
         case 'verify':
-          return `<p class="verify-line"${sysAttr}><span class="verify-badge"${sysAttr}>検証: ${esc(token.arg)}</span></p>\n`;
+          return `<p class="verify-line"${sysAttr}><span class="stl-chip verify-badge"${sysAttr}>検証: ${esc(token.arg)}</span></p>\n`;
         case 'warning':
         case 'note': {
           const title = token.kind === 'warning' ? '警告' : '注記';
-          return `<div class="directive directive-${token.kind}"><div class="directive-title">${title}</div>${this.parser.parse(token.tokens)}</div>\n`;
+          const variant = token.kind === 'warning' ? 'stl-message--warning' : 'stl-message--notice';
+          const icon = token.kind === 'warning' ? iconSvg('alert') : iconSvg('info');
+          return `<div class="stl-message ${variant}"${sysAttr}><span class="stl-message-icon"${sysAttr}>${icon}</span><div class="stl-message-body"${sysAttr}><div class="stl-message-title"${sysAttr}>${title}</div>${this.parser.parse(token.tokens)}</div></div>\n`;
         }
         case 'collapse':
           return `<details class="collapse-block"${sysAttr}><summary>${esc(token.arg || '詳細')}</summary><div class="collapse-body"${sysAttr}>${this.parser.parse(token.tokens)}</div></details>\n`;

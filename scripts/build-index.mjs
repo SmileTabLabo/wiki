@@ -220,7 +220,7 @@ function main() {
         .join(' ');
       text = `${String(p.data.name ?? p.slug)} ${scalars} ${stripCodeSegments(p.body ?? '')}`;
     }
-    docs.push({ slug: p.slug, title: String(p.data.name ?? p.slug), text });
+    docs.push({ slug: p.slug, title: String(p.data.name ?? p.slug), text, collection: p.collection });
   }
   const inverted = new Map(); // term -> Map slug -> tf
   // 文書ごとの tf はテキストのハッシュでキャッシュする（W-18 の増分化）
@@ -327,7 +327,7 @@ function main() {
   for (const doc of docs) {
     const n = shardOf(doc.slug, docShards);
     if (!dShards.has(n)) dShards.set(n, {});
-    dShards.get(n)[doc.slug] = [doc.title, doc.text.slice(0, 300)];
+    dShards.get(n)[doc.slug] = [doc.title, doc.text.slice(0, 300), doc.collection];
   }
   for (const [n, obj] of dShards) put(`d/${n}.json`, obj);
 

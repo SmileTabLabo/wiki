@@ -117,7 +117,13 @@ export function resolveMediaInHtml(html: string): string {
     const re = new RegExp(`(\\s${attr}=")(/m/[0-9a-f]{64}\\.[a-z0-9]{2,5})(")`);
     const m = re.exec(tag);
     if (!m) return tag;
-    const url = resolveMedia(m[2]) ?? missing(m[2]);
+    const resolved = resolveMedia(m[2]);
+    if (!resolved && name === 'img') {
+      // 見つからない画像は大きなプレースホルダにせず、小さな注記にする（UI再設計）
+      missing(m[2]);
+      return `<span class="media-missing">メディアが見つかりません</span>`;
+    }
+    const url = resolved ?? missing(m[2]);
     let out = tag.replace(re, `$1${url}$3`);
     if (name === 'img') {
       if (!/\sloading=/.test(out)) out = out.replace(/<img/, '<img loading="lazy"');

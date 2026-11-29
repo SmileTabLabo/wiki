@@ -2,7 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { loadPages } from '../lib/content';
 import { recentChanges } from '../lib/gitlog';
-import { pageUrl, recentUrl, searchPageUrl } from '../lib/url.js';
+import { pageUrl, recentUrl } from '../lib/url.js';
 import { cleanText } from '../lib/slug.js';
 
 const pages = loadPages();
@@ -31,7 +31,4 @@ const recent = recentChanges(10);
     ))}
   </ul>
   <p><a href={recentUrl(1)}>最近の更新をすべて見る</a></p>
-
-  <h2>全文検索</h2>
-  <p><a href={searchPageUrl()}>全文検索ページ</a>で本文から検索できます。</p>
 </BaseLayout>

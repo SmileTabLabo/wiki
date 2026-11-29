@@ -23,6 +23,12 @@ a.redlink:visited { color: var(--color-destructive); }
 button, input, select, textarea { font: inherit; color: inherit; }
 img { max-width: 100%; height: auto; }
 
+/* 視覚的に隠す（読み上げには残す） */
+.stl-visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
 /* スキップリンク */
 .stl-skip-link {
   position: absolute; left: var(--spacing-100); top: -100px; z-index: 200;
