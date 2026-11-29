@@ -4,22 +4,22 @@ collection: software
 groups:
 - name: 共通項目
   fields:
-  - key: name
+  - name: name
     label: 名称
-    type: text
+    type: string
     required: true
-  - key: aliases
+  - name: aliases
     label: 別名
-    type: list
+    type: string[]
     required: false
-  - key: categories
+  - name: categories
     label: カテゴリ
-    type: list
+    type: string[]
     required: false
-  - key: updated
+  - name: updated
     label: 更新日
-    type: date
+    type: string
     required: false
-body_headings:
+headings:
 - 概要
 - 関連ページ

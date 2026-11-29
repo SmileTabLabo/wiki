@@ -4,67 +4,67 @@ collection: component
 groups:
 - name: 共通項目
   fields:
-  - key: name
+  - name: name
     label: 名称
-    type: text
+    type: string
     required: true
-  - key: aliases
+  - name: aliases
     label: 別名
-    type: list
+    type: string[]
     required: false
-  - key: categories
+  - name: categories
     label: カテゴリ
-    type: list
+    type: string[]
     required: false
-  - key: updated
+  - name: updated
     label: 更新日
-    type: date
+    type: string
     required: false
 - name: 基本情報
   fields:
-  - key: model
+  - name: model
     label: 型番
-    type: text
+    type: string
     required: true
-  - key: marking
+  - name: marking
     label: マーキング
-    type: text
+    type: string
     required: false
-  - key: manufacturer
+  - name: manufacturer
     label: メーカー
-    type: reference
+    type: relation
     required: true
-  - key: type
+  - name: type
     label: 種別
-    type: text
+    type: string
     required: false
-  - key: package
+  - name: package
     label: パッケージ
-    type: text
+    type: string
     required: false
 - name: SoC 項目
   fields:
-  - key: cpu
+  - name: cpu
     label: 内蔵 CPU
-    type: reference
+    type: relation
     required: false
-  - key: gpu
+  - name: gpu
     label: 内蔵 GPU
-    type: reference
+    type: relation
     required: false
-  - key: process
+  - name: process
     label: プロセス
-    type: text
+    type: string
     required: false
-  - key: architecture
+  - name: architecture
     label: アーキテクチャ
-    type: text
+    type: string
     required: false
-  - key: specs
+  - name: specs
     label: 自由スペック項目
-    type: keyvalue
+    type: map
     required: false
-body_headings:
+headings:
 - 概要
 - 仕様
 - 搭載機器
