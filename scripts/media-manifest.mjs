@@ -10,8 +10,10 @@
  * クローン置き場は .cache の外（.media-repos）にし、Actions のキャッシュ
  * 対象に含めない（M-5）。環境変数 STL_MEDIA_CLONE_DIR で変更できる。
  * 取得元: 環境変数 MEDIA_REPOS_DIR があればその配下のローカルリポジトリ。
- * リポジトリ自体が無い（U-1 未実施）のは失敗ではないが、存在するリポジトリの
- * 走査に失敗した場合は、CI では終了コード 1 で失敗させる（B-11）。
+ * リポジトリ自体が無い（U-1 未実施）のは失敗ではない。リポジトリが存在しても
+ * コミットが 1 件も無い（作りたての空リポジトリ）場合も、メディアがまだ無い
+ * だけなので失敗にしない。存在するリポジトリの走査に失敗した場合は、
+ * CI では終了コード 1 で失敗させる（B-11）。
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,18 +32,36 @@ function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 });
 }
 
-/** リポジトリを用意し { dir, head, local } を返す。リポジトリが無ければ null */
+/** git を実行し、失敗したら null を返す */
+function tryGit(cwd, args) {
+  try {
+    return git(cwd, args).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * リポジトリを用意し { dir, head, local } を返す。リポジトリが無ければ null。
+ * 空リポジトリ（コミット 0 件）は head: null で返し、呼び出し側が
+ * 「メディア無し」として扱う。
+ */
 function repoDir(digit, full) {
   const local = process.env.MEDIA_REPOS_DIR;
   if (local) {
     const dir = path.join(local, `wiki-media-${digit}`);
     if (!fs.existsSync(path.join(dir, '.git'))) return null;
-    return { dir, head: git(dir, ['rev-parse', 'HEAD']).trim(), local: true };
+    return { dir, head: tryGit(dir, ['rev-parse', 'HEAD']), local: true };
   }
   const dir = path.join(CLONE_DIR, digit);
   if (fs.existsSync(path.join(dir, '.git'))) {
     git(dir, ['fetch', '--quiet', 'origin']);
-    const head = git(dir, ['rev-parse', 'origin/HEAD']).trim();
+    let head = tryGit(dir, ['rev-parse', 'origin/HEAD']);
+    if (head === null) {
+      // 空のうちに作ったクローンは origin/HEAD が未設定で fetch でも直らない
+      tryGit(dir, ['remote', 'set-head', 'origin', '--auto']);
+      head = tryGit(dir, ['rev-parse', 'origin/HEAD']);
+    }
     return { dir, head, local: false };
   }
   fs.mkdirSync(CLONE_DIR, { recursive: true });
@@ -50,7 +70,7 @@ function repoDir(digit, full) {
   } catch {
     return null; // リポジトリがまだ無い（U-1 のユーザー作業待ち）
   }
-  return { dir, head: git(dir, ['rev-parse', 'HEAD']).trim(), local: false };
+  return { dir, head: tryGit(dir, ['rev-parse', 'HEAD']), local: false };
 }
 
 /** サイズ表（パス → バイト数）を GitHub API の tree から得る。失敗時は null */
@@ -128,7 +148,9 @@ async function main() {
       continue;
     }
     try {
-      if (cache.repos?.[full]?.head === prepared.head) {
+      if (prepared.head === null) {
+        repos[full] = { head: null, files: {} }; // 空リポジトリ＝メディア無し
+      } else if (cache.repos?.[full]?.head === prepared.head) {
         repos[full] = cache.repos[full];
       } else {
         const sizes = await sizesFromApi(full, prepared.head);
