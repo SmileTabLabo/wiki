@@ -1,0 +1,53 @@
+/* レイアウト — Vector 2022（1120px以上）/ タブレット（640–1119px）/ Minerva（640px未満）
+   ブレークポイントの実値: tablet 640px、desktop 1120px（Codex --min-width-breakpoint-*） */
+.layout {
+  display: flex; gap: var(--spacing-150);
+  max-width: 1400px; margin: 0 auto; padding: var(--spacing-100);
+  align-items: flex-start;
+}
+.sidebar-left { width: 176px; flex: none; font-size: var(--font-size-small); line-height: var(--line-height-small); }
+.sidebar-left h3, .sidebar-left .stl-nav-title {
+  font-size: var(--font-size-small); font-weight: bold; color: var(--color-base);
+  border-bottom: 1px solid var(--border-color-muted); padding-bottom: var(--spacing-25);
+  margin: var(--spacing-100) 0 var(--spacing-50);
+}
+.sidebar-left ul { list-style: none; margin: 0; padding: 0; }
+.sidebar-left li { margin: var(--spacing-25) 0; }
+.sidebar-left a { display: block; padding: var(--spacing-12) 0; overflow-wrap: break-word; }
+.toc { position: sticky; top: var(--spacing-100); margin-top: var(--spacing-150); }
+.toc-list { font-size: var(--font-size-small); }
+.toc-list .toc-h3 { padding-left: var(--spacing-100); }
+.toc-list a[aria-current='true'] { color: var(--color-base); font-weight: bold; }
+.main-column { flex: 1; min-width: 0; max-width: var(--stl-content-max-width); }
+.site-footer {
+  border-top: 1px solid var(--border-color-muted); margin-top: var(--spacing-150);
+  padding: var(--spacing-75) var(--spacing-100);
+  font-size: var(--font-size-small); line-height: var(--line-height-small); color: var(--color-subtle);
+  max-width: 1400px; margin-left: auto; margin-right: auto;
+}
+
+/* タブレット・スマホ：左カラムはドロワー */
+@media (max-width: 1119px) { /* --min-width-breakpoint-desktop: 1120px の手前 */
+  .stl-menu-toggle { display: inline-flex; }
+  .sidebar-left {
+    position: fixed; inset: 0 auto 0 0; z-index: 150; width: 280px; max-width: 85vw;
+    background: var(--background-color-base); border-right: 1px solid var(--border-color-subtle);
+    padding: var(--spacing-100); overflow-y: auto; transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+  .sidebar-left.open { transform: none; box-shadow: 0 0 16px 0 rgba(0, 0, 0, 0.06); }
+  .toc { position: static; }
+  .layout { padding: var(--spacing-75); }
+  .main-column { max-width: none; width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-left { transition: none; }
+}
+
+/* スマホ（Minerva） */
+@media (max-width: 639px) { /* --min-width-breakpoint-tablet: 640px の手前 */
+  .site-header { flex-wrap: wrap; gap: var(--spacing-50); }
+  .site-search { order: 3; flex-basis: 100%; max-width: none; }
+  .site-search .stl-input { font-size: var(--font-size-medium); } /* iOS の拡大防止に 16px */
+  .layout { flex-direction: column; padding: var(--spacing-75); }
+}

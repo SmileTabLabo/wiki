@@ -1,0 +1,72 @@
+/* 土台：リセット、本文の既定、フォーカス、9つの正準テキストスタイル */
+* { box-sizing: border-box; }
+html { font-size: 16px; }
+body {
+  margin: 0;
+  background: var(--background-color-base);
+  color: var(--color-base);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-medium);
+  line-height: var(--stl-line-height-body);
+}
+a { color: var(--color-progressive); text-decoration: none; }
+a:hover { color: var(--color-progressive--hover); }
+a:visited { color: var(--color-visited); }
+a.redlink { color: var(--color-destructive); }
+a.redlink:visited { color: var(--color-destructive); }
+
+/* フォーカスは全要素で見える形にする（Vercel Web Interface Guidelines / Codex） */
+:focus-visible {
+  outline: 2px solid var(--border-color-progressive--focus);
+  outline-offset: 1px;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+img { max-width: 100%; height: auto; }
+
+/* スキップリンク */
+.stl-skip-link {
+  position: absolute; left: var(--spacing-100); top: -100px; z-index: 200;
+  background: var(--background-color-base); color: var(--color-progressive);
+  padding: var(--spacing-50) var(--spacing-100); border: 1px solid var(--border-color-base);
+}
+.stl-skip-link:focus { top: var(--spacing-50); }
+
+/* 9つの正準スタイル（Codex Typography）。1つのテキストに1スタイルを丸ごと当てる */
+.stl-text-h1 {
+  font-family: var(--font-family-serif); font-size: var(--font-size-xxx-large);
+  line-height: var(--line-height-xxx-large); font-weight: normal;
+}
+.stl-text-h2 {
+  font-family: var(--font-family-serif); font-size: var(--font-size-xx-large);
+  line-height: var(--line-height-xx-large); font-weight: normal;
+}
+.stl-text-h3 {
+  font-family: var(--font-family-sans); font-size: var(--font-size-x-large);
+  line-height: var(--line-height-x-large); font-weight: bold;
+}
+.stl-text-h4 {
+  font-family: var(--font-family-sans); font-size: var(--font-size-large);
+  line-height: var(--line-height-large); font-weight: bold;
+}
+.stl-text-body {
+  font-family: var(--font-family-sans); font-size: var(--font-size-medium);
+  line-height: var(--line-height-medium); font-weight: normal;
+}
+.stl-text-small {
+  font-family: var(--font-family-sans); font-size: var(--font-size-small);
+  line-height: var(--line-height-small); font-weight: normal;
+}
+.stl-text-caption {
+  font-family: var(--font-family-sans); font-size: var(--font-size-small);
+  line-height: var(--line-height-small); font-weight: normal; color: var(--color-subtle);
+}
+.stl-text-quote {
+  font-family: var(--font-family-serif); font-size: var(--font-size-medium);
+  line-height: var(--line-height-medium); font-weight: normal;
+}
+.stl-text-cite {
+  font-family: var(--font-family-sans); font-size: var(--font-size-small);
+  line-height: var(--line-height-small); font-weight: normal;
+}
+/* 日本語に斜体は使わない（合成斜体になるため） */
+em { font-style: normal; font-weight: bold; }

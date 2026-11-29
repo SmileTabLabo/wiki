@@ -1,0 +1,133 @@
+/* 共通コンポーネント（Codex の同名部品の寸法に倣う） */
+
+/* ===== ボタン ===== */
+.stl-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--spacing-50);
+  min-height: var(--min-size-interactive-pointer);
+  padding: var(--spacing-30) var(--spacing-75);
+  font-size: var(--font-size-medium); font-weight: bold; line-height: 1;
+  background: var(--background-color-base); color: var(--color-base);
+  border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base);
+  cursor: pointer; text-decoration: none; white-space: nowrap;
+}
+.stl-button:hover { background: var(--background-color-interactive-subtle); color: var(--color-base); }
+.stl-button:visited { color: var(--color-base); }
+.stl-button--progressive {
+  background: var(--background-color-progressive); border-color: var(--background-color-progressive);
+  color: var(--color-inverted);
+}
+.stl-button--progressive:hover { background: var(--background-color-progressive--hover); color: var(--color-inverted); }
+.stl-button--progressive:visited { color: var(--color-inverted); }
+.stl-button--destructive {
+  background: var(--background-color-destructive); border-color: var(--background-color-destructive);
+  color: var(--color-inverted);
+}
+.stl-button--destructive:hover { background: var(--background-color-destructive--hover); color: var(--color-inverted); }
+.stl-button--quiet { background: transparent; border-color: transparent; color: var(--color-progressive); }
+.stl-button--quiet:hover { background: var(--background-color-progressive-subtle); color: var(--color-progressive--hover); }
+.stl-button[disabled], .stl-button[aria-busy='true'] { opacity: 0.6; cursor: default; }
+@media (pointer: coarse) {
+  .stl-button { min-height: var(--min-size-interactive-touch); }
+}
+
+/* ===== 入力 ===== */
+.stl-input, .stl-select, .stl-textarea {
+  min-height: var(--min-size-interactive-pointer);
+  padding: var(--spacing-30) var(--spacing-50);
+  font-size: var(--font-size-medium); line-height: 1.4;
+  background: var(--background-color-base); color: var(--color-base);
+  border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base);
+}
+.stl-input::placeholder { color: var(--color-placeholder); }
+.stl-field { display: block; margin-bottom: var(--spacing-100); }
+.stl-field-label { display: block; font-size: var(--font-size-small); line-height: var(--line-height-small); font-weight: bold; margin-bottom: var(--spacing-25); }
+.stl-field-hint { display: block; font-size: var(--font-size-small); line-height: var(--line-height-small); color: var(--color-subtle); margin-top: var(--spacing-25); }
+.stl-field-error { display: block; font-size: var(--font-size-small); line-height: var(--line-height-small); color: var(--color-error); margin-top: var(--spacing-25); }
+
+/* ===== ヘッダー ===== */
+.site-header {
+  display: flex; align-items: center; gap: var(--spacing-100);
+  padding: var(--spacing-50) var(--spacing-100);
+  border-bottom: 1px solid var(--border-color-muted);
+  background: var(--background-color-base);
+}
+.stl-menu-toggle {
+  display: none; align-items: center; justify-content: center;
+  width: var(--min-size-interactive-pointer); height: var(--min-size-interactive-pointer);
+  background: transparent; border: 1px solid transparent; border-radius: var(--border-radius-base); cursor: pointer;
+}
+.stl-menu-toggle:hover { background: var(--background-color-interactive-subtle); }
+.site-logo { display: flex; align-items: center; gap: var(--spacing-50); color: var(--color-base); font-weight: bold; white-space: nowrap; }
+.site-logo:hover, .site-logo:visited { color: var(--color-base); text-decoration: none; }
+.site-logo-img { width: 32px; height: 32px; display: block; }
+.site-search { flex: 1; max-width: 480px; margin: 0 auto; position: relative; display: flex; gap: var(--spacing-50); }
+.site-search .stl-input { flex: 1; min-width: 0; font-size: var(--font-size-small); }
+.search-suggestions {
+  position: absolute; top: calc(100% + var(--spacing-12)); left: 0; right: 0; z-index: 50;
+  background: var(--background-color-base); border: 1px solid var(--border-color-subtle);
+  border-radius: var(--border-radius-base); box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.06);
+  margin: 0; padding: var(--spacing-25) 0; list-style: none; display: none;
+}
+.search-suggestions.open { display: block; }
+.search-suggestions li a {
+  display: block; padding: var(--spacing-35) var(--spacing-75); color: var(--color-base);
+  font-size: var(--font-size-small); line-height: var(--line-height-small);
+}
+.search-suggestions li a:hover, .search-suggestions li a[aria-selected='true'] { background: var(--background-color-interactive-subtle); text-decoration: none; }
+.search-suggestions .sug-meta { color: var(--color-subtle); font-size: var(--font-size-x-small); }
+.search-suggestions .sug-status { padding: var(--spacing-35) var(--spacing-75); color: var(--color-subtle); font-size: var(--font-size-small); }
+.search-suggestions .sug-fulltext { border-top: 1px solid var(--border-color-muted); margin-top: var(--spacing-25); }
+.header-login { white-space: nowrap; font-size: var(--font-size-small); }
+
+/* ===== ページ操作ナビ（見た目はタブ、実体は nav リンク） ===== */
+.page-tabs {
+  display: flex; align-items: stretch; gap: var(--spacing-25);
+  border-bottom: 1px solid var(--border-color-subtle); margin-bottom: var(--spacing-75);
+  font-size: var(--font-size-small);
+}
+.page-tabs a {
+  display: inline-flex; align-items: center; min-height: var(--min-size-interactive-pointer);
+  padding: 0 var(--spacing-75); color: var(--color-progressive);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.page-tabs a:hover { text-decoration: none; border-bottom-color: var(--border-color-subtle); }
+.page-tabs a[aria-current='page'] { color: var(--color-base); border-bottom-color: var(--color-progressive); font-weight: bold; }
+.page-tabs .stl-tools { margin-left: auto; position: relative; }
+.stl-tools summary {
+  display: inline-flex; align-items: center; min-height: var(--min-size-interactive-pointer);
+  padding: 0 var(--spacing-75); color: var(--color-progressive); cursor: pointer; list-style: none;
+}
+.stl-tools summary::-webkit-details-marker { display: none; }
+.stl-tools-menu {
+  position: absolute; right: 0; top: 100%; z-index: 60; min-width: 220px;
+  background: var(--background-color-base); border: 1px solid var(--border-color-subtle);
+  border-radius: var(--border-radius-base); box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.06);
+  padding: var(--spacing-25) 0; margin: 0; list-style: none;
+}
+.stl-tools-menu a { display: block; padding: var(--spacing-35) var(--spacing-75); color: var(--color-base); border-bottom: none; margin: 0; min-height: 0; }
+.stl-tools-menu a:hover { background: var(--background-color-interactive-subtle); text-decoration: none; }
+
+/* ===== Message（notice / warning / error / success） ===== */
+.stl-message {
+  display: flex; gap: var(--spacing-50); align-items: flex-start;
+  border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
+  padding: var(--spacing-75) var(--spacing-100); margin: var(--spacing-75) 0;
+  font-size: var(--font-size-medium); line-height: var(--line-height-medium);
+}
+.stl-message-icon { flex: none; width: 20px; height: 20px; margin-top: 2px; }
+.stl-message-title { font-weight: bold; }
+.stl-message--notice { background: var(--background-color-notice-subtle); }
+.stl-message--warning { background: var(--background-color-warning-subtle); border-color: var(--color-warning); }
+.stl-message--error { background: var(--background-color-error-subtle); border-color: var(--border-color-error); }
+.stl-message--success { background: var(--background-color-success-subtle); border-color: var(--color-success); }
+
+/* ===== Chip / バッジ ===== */
+.stl-chip {
+  display: inline-block; border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
+  padding: 0 var(--spacing-50); font-size: var(--font-size-small); line-height: var(--line-height-small);
+  background: var(--background-color-neutral-subtle); color: var(--color-base); vertical-align: middle;
+}
+
+/* ===== ページ送り ===== */
+.stl-pagination { display: flex; gap: var(--spacing-50); align-items: center; font-size: var(--font-size-small); margin: var(--spacing-100) 0; }
+.stl-pagination [aria-current='page'] { font-weight: bold; color: var(--color-base); }

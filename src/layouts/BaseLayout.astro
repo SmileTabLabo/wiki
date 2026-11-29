@@ -1,7 +1,11 @@
 ---
-import '../styles/global.css';
+import '../styles/tokens.css';
+import '../styles/base.css';
+import '../styles/components.css';
+import '../styles/layout.css';
+import '../styles/content.css';
 import { siteConfig } from '../../site.config.mjs';
-import { pageUrl, recentUrl, searchPageUrl, editUrl, historyUrl } from '../lib/url.js';
+import { pageUrl, recentUrl, searchPageUrl, editUrl, historyUrl, assetUrl } from '../lib/url.js';
 
 interface Props {
   title: string;
@@ -10,11 +14,14 @@ interface Props {
   toc?: { depth: number; text: string; id: string }[];
   categories?: { slug: string; name: string }[];
   updated?: string;
+  revisionUrl?: string;
   links?: { rel: string; href: string }[];
 }
-const { title, slug, collection, toc = [], categories = [], updated = '', links = [] } = Astro.props;
+const { title, slug, collection, toc = [], categories = [], updated = '', revisionUrl = '', links = [] } = Astro.props;
 const isArticle = !!slug;
 const base = siteConfig.SITE_BASE;
+const editorAdminUrl = `${siteConfig.EDITOR_ORIGIN}/admin/`;
+const contentPath = `content/${collection ?? 'page'}/${slug ?? ''}.md`;
 const ghOrg = String(siteConfig.GITHUB_REPO).split('/')[0];
 const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
   ? [
@@ -35,26 +42,32 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title} - SmileTabLabo Wiki</title>
+    <link rel="icon" type="image/png" href={assetUrl('favicon.png')} />
     <meta name="stl-search-origin" content={siteConfig.SEARCH_ORIGIN} />
     <meta name="stl-site-base" content={siteConfig.SITE_BASE} />
     {cspMeta && <meta http-equiv="Content-Security-Policy" content={cspMeta} />}
     {links.map((l) => <link rel={l.rel} href={l.href} />)}
   </head>
   <body data-article={isArticle ? '1' : undefined}>
+    <a class="stl-skip-link" href="#content">本文へ移動</a>
     <header class="site-header">
-      <a class="site-logo" href={base}><span class="site-logo-mark">S</span><span>SmileTabLabo Wiki</span></a>
-      <div class="site-search">
-        <input id="site-search-input" type="search" placeholder="SmileTabLabo Wiki 内を検索" autocomplete="off" aria-label="検索" />
-        <ul class="search-suggestions" id="search-suggestions"></ul>
-      </div>
-      <nav class="header-links">
-        {isArticle && <a href={editUrl(collection ?? 'page', slug!)}>編集</a>}
+      <button class="stl-menu-toggle" id="stl-menu-toggle" type="button" aria-expanded="false" aria-controls="stl-main-menu" aria-label="メインメニューを開く">
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16v2H2zM2 9h16v2H2zM2 14h16v2H2z" fill="currentColor"/></svg>
+      </button>
+      <a class="site-logo" href={base}><img class="site-logo-img" src={assetUrl('logo.png')} alt="" width="32" height="32" /><span>SmileTabLabo Wiki</span></a>
+      <form class="site-search" role="search" action={searchPageUrl()} method="get">
+        <input class="stl-input" id="site-search-input" name="q" type="search" placeholder="SmileTabLabo Wiki 内を検索" autocomplete="off" aria-label="検索" role="combobox" aria-expanded="false" aria-controls="search-suggestions" aria-autocomplete="list" />
+        <button class="stl-button" type="submit">検索</button>
+        <ul class="search-suggestions" id="search-suggestions" role="listbox" aria-label="検索候補"></ul>
+      </form>
+      <nav class="header-login">
+        <a href={editorAdminUrl}>ログイン</a>
       </nav>
     </header>
 
     <div class="layout">
-      <aside class="sidebar-left">
-        <nav>
+      <aside class="sidebar-left" id="stl-main-menu">
+        <nav aria-label="メインメニュー">
           <h3>メインメニュー</h3>
           <ul>
             <li><a href={base}>トップページ</a></li>
@@ -76,12 +89,19 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
         )}
       </aside>
 
-      <main class="main-column">
+      <main class="main-column" id="content">
         {isArticle && (
-          <nav class="page-tabs">
-            <a href={pageUrl(slug!)} class="active">ページ</a>
+          <nav class="page-tabs" aria-label="ページ操作">
+            <a href={pageUrl(slug!)} aria-current="page">ページ</a>
             <a href={editUrl(collection ?? 'page', slug!)}>編集</a>
-            <a href={historyUrl(`content/${collection ?? 'page'}/${slug!}.md`)}>履歴</a>
+            <a href={historyUrl(contentPath)}>履歴</a>
+            <details class="stl-tools">
+              <summary>ツール</summary>
+              <ul class="stl-tools-menu">
+                <li><a href={historyUrl(contentPath)}>ページ情報（GitHub の履歴）</a></li>
+                <li><a href={revisionUrl || pageUrl(slug!)}>固定リンク</a></li>
+              </ul>
+            </details>
           </nav>
         )}
         <article class="article">
@@ -96,18 +116,6 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
           </div>
         )}
       </main>
-
-      <aside class="sidebar-right">
-        {isArticle && (
-          <nav>
-            <h3>ツール</h3>
-            <ul>
-              <li><a href={pageUrl(slug!)}>固定リンク</a></li>
-              <li><a href={historyUrl(`content/${collection ?? 'page'}/${slug!}.md`)}>ページ情報</a></li>
-            </ul>
-          </nav>
-        )}
-      </aside>
     </div>
 
     <footer class="site-footer">

@@ -1,0 +1,100 @@
+/* デザイントークン — Wikimedia Codex の実値（2026-11-29 に一次確認）。
+   Codex パッケージは読み込まず、名前と値を自前で定義する（ライセンス方針: EDITOR_SPEC 12章）。
+   独自の値（日本語向け調整）は --stl-* 接頭辞で分ける。px の直書きはこのファイル以外で禁止。 */
+:root {
+  /* 色：文字 */
+  --color-base: #202122;
+  --color-emphasized: #101418;
+  --color-subtle: #54595d;
+  --color-placeholder: #72777d;
+  --color-disabled: #a2a9b1;
+  --color-inverted: #fff;
+  /* 色：リンク・主要操作 */
+  --color-progressive: #36c;
+  --color-progressive--hover: #3056a9;
+  --color-progressive--active: #233566;
+  --color-visited: #6a60b0;
+  --color-destructive: #bf3c2c;
+  --color-destructive--hover: #9f3526;
+  /* 色：状態 */
+  --color-error: #bf3c2c;
+  --color-warning: #886425;
+  --color-success: #177860;
+  --color-notice: #404244;
+  --color-content-added: #006400;
+  --color-content-removed: #8b0000;
+  /* 色：背景 */
+  --background-color-base: #fff;
+  --background-color-neutral: #eaecf0;
+  --background-color-neutral-subtle: #f8f9fa;
+  --background-color-interactive: #eaecf0;
+  --background-color-interactive--hover: #dadde3;
+  --background-color-interactive--active: #c8ccd1;
+  --background-color-interactive-subtle: #f8f9fa;
+  --background-color-progressive: #36c;
+  --background-color-progressive--hover: #3056a9;
+  --background-color-progressive--active: #233566;
+  --background-color-progressive-subtle: #e8eeff;
+  --background-color-destructive: #bf3c2c;
+  --background-color-destructive--hover: #9f3526;
+  --background-color-destructive-subtle: #ffe9e5;
+  --background-color-error-subtle: #ffe9e5;
+  --background-color-warning-subtle: #fdf2d5;
+  --background-color-success-subtle: #dff2eb;
+  --background-color-notice-subtle: #eaecf0;
+  /* 色：罫線 */
+  --border-color-base: #a2a9b1;
+  --border-color-subtle: #c8ccd1;
+  --border-color-muted: #dadde3;
+  --border-color-interactive: #72777d;
+  --border-color-progressive--focus: #36c;
+  --border-color-error: #bf3c2c;
+  /* 間隔（Codex spacing スケール） */
+  --spacing-0: 0;
+  --spacing-6: 1px;
+  --spacing-12: 2px;
+  --spacing-25: 4px;
+  --spacing-30: 5px;
+  --spacing-35: 6px;
+  --spacing-50: 8px;
+  --spacing-65: 10px;
+  --spacing-75: 12px;
+  --spacing-100: 16px;
+  --spacing-125: 20px;
+  --spacing-150: 24px;
+  --spacing-200: 32px;
+  --spacing-250: 40px;
+  --spacing-300: 48px;
+  --spacing-400: 64px;
+  /* 形 */
+  --border-radius-base: 2px;
+  --border-radius-sharp: 0;
+  --border-radius-pill: 9999px;
+  --border-width-base: 1px;
+  --border-width-thick: 2px;
+  /* 大きさ */
+  --min-size-interactive-pointer: 32px;
+  --min-size-interactive-touch: 44px;
+  /* フォント */
+  --font-family-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', Meiryo, sans-serif;
+  --font-family-serif: 'Linux Libertine', Georgia, Times, 'Hiragino Mincho ProN', 'Noto Serif JP', 'Yu Mincho', serif;
+  --font-family-mono: Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  /* 文字サイズと行間（Codex の9スタイルの実値） */
+  --font-size-x-small: 0.75rem;
+  --font-size-small: 0.875rem;
+  --font-size-medium: 1rem;
+  --font-size-large: 1.125rem;
+  --font-size-x-large: 1.25rem;
+  --font-size-xx-large: 1.5rem;
+  --font-size-xxx-large: 1.75rem;
+  --line-height-x-small: 1.25rem;
+  --line-height-small: 1.375rem;
+  --line-height-medium: 1.625rem;
+  --line-height-large: 1.75rem;
+  --line-height-x-large: 1.875rem;
+  --line-height-xx-large: 2.125rem;
+  --line-height-xxx-large: 2.375rem;
+  /* 独自トークン */
+  --stl-line-height-body: 1.7; /* 日本語の長文向け（Codex content 1.625 からの調整、設計判断 Q3） */
+  --stl-content-max-width: 1040px; /* 本文カラム最大幅（設計判断 Q4） */
+}

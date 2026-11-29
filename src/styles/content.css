@@ -1,0 +1,148 @@
+/* 記事本文（.article 配下）。編集側プレビューと共用する。
+   本文の文字は Body スタイル＋日本語向け行間 --stl-line-height-body を使う */
+.article { line-height: var(--stl-line-height-body); overflow-wrap: break-word; }
+.article a { text-decoration: underline; } /* Q9：本文内リンクは下線あり（色だけに頼らない） */
+.article a:hover { text-decoration: underline; }
+
+.article h1 {
+  font-family: var(--font-family-serif); font-size: var(--font-size-xxx-large);
+  line-height: var(--line-height-xxx-large); font-weight: normal;
+  border-bottom: 1px solid var(--border-color-subtle);
+  margin: 0 0 var(--spacing-75); padding-bottom: var(--spacing-25);
+}
+.article h2 {
+  font-family: var(--font-family-serif); font-size: var(--font-size-xx-large);
+  line-height: var(--line-height-xx-large); font-weight: normal;
+  border-bottom: 1px solid var(--border-color-subtle);
+  margin: var(--spacing-150) 0 var(--spacing-25); padding-bottom: var(--spacing-12);
+}
+.article h3 {
+  font-size: var(--font-size-x-large); line-height: var(--line-height-x-large); font-weight: bold;
+  margin: var(--spacing-100) 0 var(--spacing-25);
+}
+.article h4 {
+  font-size: var(--font-size-large); line-height: var(--line-height-large); font-weight: bold;
+  margin: var(--spacing-100) 0 var(--spacing-25);
+}
+.article p { margin: var(--spacing-50) 0; }
+.article ul, .article ol { margin: var(--spacing-50) 0; padding-left: var(--spacing-200); }
+.article li { margin: var(--spacing-12) 0; }
+.article code { font-family: var(--font-family-mono); font-size: var(--font-size-small); }
+.article pre {
+  border: 1px solid var(--border-color-muted); border-radius: var(--border-radius-base);
+  padding: var(--spacing-50); overflow-x: auto; background: var(--background-color-neutral-subtle);
+  font-size: var(--font-size-small); line-height: var(--line-height-small);
+}
+.article blockquote {
+  font-family: var(--font-family-serif); font-size: var(--font-size-medium); line-height: var(--line-height-medium);
+  border-left: var(--border-width-thick) solid var(--border-color-subtle);
+  margin: var(--spacing-50) 0; padding: var(--spacing-12) var(--spacing-100); color: var(--color-subtle);
+}
+.article figure { margin: var(--spacing-75) 0; }
+.article figcaption { font-size: var(--font-size-small); line-height: var(--line-height-small); color: var(--color-subtle); }
+.article img { max-width: 100%; height: auto; }
+.stl-section-edit { font-family: var(--font-family-sans); font-size: var(--font-size-small); margin-left: var(--spacing-50); }
+.stl-section-edit a { text-decoration: none; }
+
+/* 表の横スクロール領域 */
+.stl-table-wrap { overflow-x: auto; margin: var(--spacing-75) 0; }
+.stl-table-wrap table { margin: 0; }
+
+/* Infobox */
+.infobox {
+  float: right; clear: right; width: 320px; max-width: 100%;
+  margin: 0 0 var(--spacing-75) var(--spacing-100);
+  font-size: var(--font-size-small); line-height: var(--line-height-small);
+  border: 1px solid var(--border-color-subtle); background: var(--background-color-neutral-subtle);
+  border-collapse: collapse;
+}
+.infobox caption {
+  font-size: var(--font-size-large); line-height: var(--line-height-large); font-weight: bold;
+  padding: var(--spacing-35) var(--spacing-50); background: var(--background-color-neutral-subtle); text-align: center;
+}
+.infobox th, .infobox td { border-top: 1px solid var(--border-color-muted); padding: var(--spacing-25) var(--spacing-50); text-align: left; vertical-align: top; }
+.infobox th { width: 34%; font-weight: normal; color: var(--color-subtle); }
+
+/* wikitable */
+.wikitable { border: 1px solid var(--border-color-subtle); border-collapse: collapse; margin: var(--spacing-75) 0; font-size: var(--font-size-small); line-height: var(--line-height-small); }
+.wikitable th, .wikitable td { border: 1px solid var(--border-color-subtle); padding: var(--spacing-25) var(--spacing-50); text-align: left; }
+.wikitable thead th { background: var(--background-color-neutral-subtle); }
+
+/* 動作状態（色だけでなく文字で示す） */
+.status-badge { font-weight: bold; }
+.status-ok { color: var(--color-success); }
+.status-partial { color: var(--color-warning); }
+.status-ng { color: var(--color-error); }
+.status-unknown { color: var(--color-subtle); }
+.status-table td.status-cell-ok { background: var(--background-color-success-subtle); }
+.status-table td.status-cell-partial { background: var(--background-color-warning-subtle); }
+.status-table td.status-cell-ng { background: var(--background-color-error-subtle); }
+.status-table td.status-cell-unknown { background: var(--background-color-neutral); }
+.status-legend { font-size: var(--font-size-small); color: var(--color-subtle); }
+
+/* 専用記法（directive は Message、verify は Chip として描く。旧クラスも同じ見た目に寄せる） */
+.directive {
+  display: block; border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
+  padding: var(--spacing-75) var(--spacing-100); margin: var(--spacing-75) 0;
+  font-size: var(--font-size-medium); line-height: var(--line-height-medium);
+}
+.directive-title { font-weight: bold; margin-bottom: var(--spacing-25); }
+.directive-warning { background: var(--background-color-warning-subtle); border-color: var(--color-warning); }
+.directive-note { background: var(--background-color-notice-subtle); }
+.verify-badge {
+  display: inline-block; border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
+  padding: 0 var(--spacing-50); font-size: var(--font-size-small); line-height: var(--line-height-small);
+  background: var(--background-color-neutral-subtle);
+}
+.collapse-block { border: 1px solid var(--border-color-muted); border-radius: var(--border-radius-base); margin: var(--spacing-75) 0; padding: var(--spacing-25) var(--spacing-100); }
+.collapse-block summary { cursor: pointer; font-weight: bold; }
+.sources { border-top: 1px solid var(--border-color-muted); margin-top: var(--spacing-100); font-size: var(--font-size-small); line-height: var(--line-height-small); }
+.sources-title { font-size: var(--font-size-large); line-height: var(--line-height-large); font-weight: bold; margin: var(--spacing-50) 0 var(--spacing-25); }
+.sources ul { margin: var(--spacing-25) 0; }
+.llm-label {
+  display: inline-block; border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
+  font-size: var(--font-size-x-small); padding: 0 var(--spacing-25); color: var(--color-subtle); vertical-align: middle;
+}
+.llm-notice {
+  display: flex; gap: var(--spacing-50); align-items: flex-start;
+  border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
+  background: var(--background-color-notice-subtle);
+  padding: var(--spacing-75) var(--spacing-100); margin: var(--spacing-50) 0;
+  font-size: var(--font-size-small); line-height: var(--line-height-small);
+}
+.footnotes { font-size: var(--font-size-small); line-height: var(--line-height-small); }
+.footnotes hr { border: none; border-top: 1px solid var(--border-color-muted); }
+
+/* 画像が無い場合の表示は小さな注記にする（大きな灰色ブロックにしない） */
+.media-missing {
+  display: inline-block; border: 1px dashed var(--border-color-subtle); border-radius: var(--border-radius-base);
+  padding: var(--spacing-35) var(--spacing-75); color: var(--color-subtle);
+  font-size: var(--font-size-small); background: var(--background-color-neutral-subtle);
+}
+
+/* カテゴリバー */
+.category-bar {
+  clear: both; margin-top: var(--spacing-150); border: 1px solid var(--border-color-subtle);
+  border-radius: var(--border-radius-base); background: var(--background-color-neutral-subtle);
+  padding: var(--spacing-35) var(--spacing-75); font-size: var(--font-size-small); line-height: var(--line-height-small);
+}
+.category-bar .cat-label { color: var(--color-subtle); margin-right: var(--spacing-50); }
+.category-bar a { text-decoration: none; }
+
+/* モバイルの節開閉（Minerva 準拠。矢印は見出し左、行全体タップ、アニメーションなし） */
+.mobile-section-toggle { display: none; }
+@media (max-width: 639px) { /* --min-width-breakpoint-tablet: 640px の手前 */
+  .infobox { float: none; width: 100%; margin: 0 0 var(--spacing-75); }
+  .article h2.mw-section-heading {
+    cursor: pointer; position: relative; padding-left: var(--spacing-150);
+    border-bottom: 1px solid var(--border-color-muted);
+  }
+  .article h2.mw-section-heading::before {
+    content: ''; position: absolute; left: var(--spacing-12); top: 50%;
+    width: 8px; height: 8px; margin-top: -4px;
+    border-right: 2px solid var(--color-subtle); border-bottom: 2px solid var(--color-subtle);
+    transform: rotate(-45deg);
+  }
+  .article h2.mw-section-heading.open::before { transform: rotate(45deg); }
+  .mw-section-body.hidden { display: none; }
+}
