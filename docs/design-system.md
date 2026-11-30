@@ -108,3 +108,9 @@ progressive--hover #3056a9 / --active #233566、destructive・error #bf3c2c、su
 - 検証: 公開側 vitest 170 件、編集側 vitest 366 件が全合格。axe-core（WCAG 2.2 AA）は
   公開 6 画面 × 2 幅で違反 0。編集画面 9 画面 × 3 幅で横はみ出し 0・コンソールエラー 0。
   impeccable detect は両コードベースで指摘 0。
+- 2026-11-30 追記（ユーザー決定）: 本文編集は WYSIWYG とソース編集の 2 モードへ変更。
+  WYSIWYG は Milkdown（ProseMirror）で、見たまま編集・/ メニュー・ブロックの
+  ドラッグ移動・画像の貼り付け/ドロップ/ボタンからのアップロード・表のボタン操作
+  （行列の追加削除・寄せ）を持つ。専用記法（directive・脚注・[[内部リンク]]・
+  {{状態}}・<llm>）は原文保持ノードで往復変換しても壊れない。ソース編集は従来の
+  MD ライブエディタ。WYSIWYG 内のタイポグラフィは公開側 content.css をそのまま使う。
