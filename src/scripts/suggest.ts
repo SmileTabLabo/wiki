@@ -145,7 +145,11 @@ if (input && list) {
     const a = document.createElement('a');
     a.href = `${siteBase}search/?q=${encodeURIComponent(query)}`;
     a.tabIndex = -1;
-    a.textContent = `「${query}」を全文検索`;
+    // MediaWiki の searchsuggest-containing: 「〈q〉 を含むページを検索」（q は太字）
+    const strong = document.createElement('strong');
+    strong.textContent = query;
+    a.appendChild(strong);
+    a.appendChild(document.createTextNode(' を含むページを検索'));
     li.appendChild(a);
     li.addEventListener('mouseenter', () => setActive(fullIndex));
     list!.appendChild(li);
@@ -154,6 +158,45 @@ if (input && list) {
     openList();
     live.textContent = `候補 ${hits.length} 件`;
   }
+
+  // 候補を選ばずにヘッダーのフォームを送ったとき、正規化した入力が
+  // 名称・型番・別名・slug のどれかと完全一致するページが1件だけあれば
+  // そのページへ直接移動する（MediaWiki の goResult、C-6章/S-5）。なければ全文検索へ。
+  async function exactMatchUrl(query: string): Promise<string | null> {
+    const words = query
+      .split(/\s+/)
+      .map((w) => normalizeText(w))
+      .filter((w) => w.length >= 2);
+    if (!words.length) return null;
+    const keys = new Set<string>();
+    for (const w of words) {
+      for (const k of queryKeys(w)) keys.add(k);
+    }
+    const shards = await Promise.all([...keys].map((k) => loadShard(k)));
+    if (shards.some((s) => s === null)) return null;
+    const merged = new Map<string, Entry>();
+    for (const entries of shards) {
+      for (const e of entries ?? []) merged.set(e[0], e);
+    }
+    const nq = normalizeText(query);
+    const matches = [...merged.values()].filter((e) => {
+      const fields = [e[1], e[2], ...e[3], e[0]];
+      return fields.some((v) => v && normalizeText(v) === nq);
+    });
+    return matches.length === 1 ? `${siteBase}${matches[0][0]}/` : null;
+  }
+
+  input.form?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (!q) {
+      location.href = `${siteBase}search/?q=`;
+      return;
+    }
+    void exactMatchUrl(q).then((url) => {
+      location.href = url ?? `${siteBase}search/?q=${encodeURIComponent(q)}`;
+    });
+  });
 
   input.addEventListener('input', () => {
     const mySeq = ++seq;

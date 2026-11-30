@@ -1,7 +1,7 @@
 ---
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { directMemberPaths, memberPageTitle, type MemberPageProps } from '../../../lib/memberpages';
-import { pageUrl } from '../../../lib/url.js';
+import { MEMBERS_PER_PAGE, mwPagesSectionHtml } from '../../../lib/categorypage';
 import { cleanText } from '../../../lib/slug.js';
 import { stripSysMarks } from '../../../lib/sysmark';
 
@@ -12,11 +12,19 @@ export function getStaticPaths() {
 interface Props extends MemberPageProps {}
 const props = Astro.props as Props;
 const name = cleanText(String(props.page.data.name ?? props.page.slug));
-const assembled = stripSysMarks(`<h2>所属ページ</h2>${props.listHtml}${props.navHtml}`);
+const shown = Math.min(MEMBERS_PER_PAGE, props.total - (props.current - 1) * MEMBERS_PER_PAGE);
+// 1ページ目（[slug].astro）の #mw-pages と同じ節構成にする。説明文と下位カテゴリは出さない
+const assembled = stripSysMarks(mwPagesSectionHtml({
+  slug: props.page.slug,
+  categoryName: name,
+  total: props.total,
+  shown,
+  current: props.current,
+  pages: props.pages,
+  listHtml: props.listHtml,
+}));
 ---
 
-<BaseLayout title={memberPageTitle(props, 'direct')} slug={props.page.slug} collection={props.page.collection} links={props.links}>
-  <h1>{name}</h1>
-  <p><a href={pageUrl(props.page.slug)}>← {name}</a></p>
+<BaseLayout title={memberPageTitle(props, 'direct')} heading={name} namespaceLabel="カテゴリ" slug={props.page.slug} collection={props.page.collection} links={props.links}>
   <Fragment set:html={assembled} />
 </BaseLayout>

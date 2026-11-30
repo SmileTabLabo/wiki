@@ -41,8 +41,14 @@
 .article figure { margin: var(--spacing-75) 0; }
 .article figcaption { font-size: var(--font-size-small); line-height: var(--line-height-small); color: var(--color-subtle); }
 .article img { max-width: 100%; height: auto; }
-.stl-section-edit { font-family: var(--font-family-sans); font-size: var(--font-size-small); margin-left: var(--spacing-50); }
-.stl-section-edit a { text-decoration: none; }
+/* 見出しの包みと節編集リンク（MediaWiki の .mw-heading / .mw-editsection）。
+   罫と余白は包み側が持ち、見出し要素自体は文字だけにする */
+.mw-heading { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--spacing-50); }
+.article .mw-heading2 { border-bottom: 1px solid var(--border-color-subtle); margin: var(--spacing-150) 0 var(--spacing-25); padding-bottom: var(--spacing-12); }
+.article .mw-heading3, .article .mw-heading4, .article .mw-heading5, .article .mw-heading6 { margin: var(--spacing-100) 0 var(--spacing-25); }
+.article .mw-heading > h2, .article .mw-heading > h3, .article .mw-heading > h4, .article .mw-heading > h5, .article .mw-heading > h6 { border-bottom: none; margin: 0; padding-bottom: 0; }
+.mw-editsection { font-family: var(--font-family-sans); font-size: var(--font-size-small); font-weight: normal; }
+.mw-editsection a { text-decoration: none; }
 
 /* 表の横スクロール領域 */
 .stl-table-wrap { overflow-x: auto; margin: var(--spacing-75) 0; }
@@ -112,22 +118,13 @@
   font-size: var(--font-size-small); background: var(--background-color-neutral-subtle);
 }
 
-/* カテゴリバー */
-.category-bar {
-  clear: both; margin-top: var(--spacing-150); border: 1px solid var(--border-color-subtle);
-  border-radius: var(--border-radius-base); background: var(--background-color-neutral-subtle);
-  padding: var(--spacing-35) var(--spacing-75); font-size: var(--font-size-small); line-height: var(--line-height-small);
-}
-.category-bar .cat-label { color: var(--color-subtle); margin-right: var(--spacing-50); }
-.category-bar a { text-decoration: none; }
-
 /* モバイルの節開閉（Minerva 準拠。矢印は見出し左、行全体タップ、アニメーションなし） */
 .mobile-section-toggle { display: none; }
 @media (max-width: 639px) { /* --min-width-breakpoint-tablet: 640px の手前 */
   .infobox { float: none; width: 100%; margin: 0 0 var(--spacing-75); }
+  .article .mw-heading2 { border-bottom-color: var(--border-color-muted); }
   .article h2.mw-section-heading {
     position: relative; padding-left: var(--spacing-150);
-    border-bottom: 1px solid var(--border-color-muted);
   }
   .mw-section-toggle {
     display: inline; background: none; border: none; padding: 0; margin: 0;

@@ -9,6 +9,7 @@ import { pageUrl, recentUrl, searchPageUrl, editUrl, historyUrl, assetUrl } from
 
 interface Props {
   title: string;
+  heading?: string;
   slug?: string;
   collection?: string;
   toc?: { depth: number; text: string; id: string }[];
@@ -16,8 +17,11 @@ interface Props {
   updated?: string;
   revisionUrl?: string;
   links?: { rel: string; href: string }[];
+  tabs?: 'article' | 'mainpage' | 'missing' | 'none';
+  namespaceLabel?: string;
 }
-const { title, slug, collection, toc = [], categories = [], updated = '', revisionUrl = '', links = [] } = Astro.props;
+const { title, heading = title, slug, collection, toc = [], categories = [], updated = '', revisionUrl = '', links = [], tabs: tabsProp, namespaceLabel = 'ページ' } = Astro.props;
+const tabs = tabsProp ?? (slug ? 'article' : 'none');
 const isArticle = !!slug;
 const base = siteConfig.SITE_BASE;
 const editorAdminUrl = `${siteConfig.EDITOR_ORIGIN}/admin/`;
@@ -35,6 +39,18 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
       "form-action 'none'",
     ].join('; ')
   : null;
+
+// 目次は H2 の下に H3 を入れ子にする（Vector の TableOfContents と同じ構造）。
+// H2 が4つ以上かつ総数28以上のときだけ初期状態で畳む（VectorTableOfContentsCollapseAtCount: 28）。
+interface TocEntry { depth: number; text: string; id: string }
+interface TocNode extends TocEntry { children: TocEntry[] }
+const tocTree: TocNode[] = [];
+for (const t of toc) {
+  if (t.depth >= 3 && tocTree.length > 0) tocTree[tocTree.length - 1].children.push(t);
+  else tocTree.push({ ...t, children: [] });
+}
+const tocStartCollapsed = tocTree.length >= 4 && toc.length >= 28;
+const hasToc = toc.length > 0;
 ---
 <!doctype html>
 <html lang="ja">
@@ -49,20 +65,27 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
     {links.map((l) => <link rel={l.rel} href={l.href} />)}
   </head>
   <body data-article={isArticle ? '1' : undefined}>
-    <a class="stl-skip-link" href="#content">本文へ移動</a>
+    <a class="stl-skip-link" href="#bodyContent">コンテンツにスキップ</a>
     <header class="site-header">
-      <button class="stl-menu-toggle" id="stl-menu-toggle" type="button" aria-expanded="false" aria-controls="stl-main-menu" aria-label="メインメニューを開く">
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16v2H2zM2 9h16v2H2zM2 14h16v2H2z" fill="currentColor"/></svg>
-      </button>
-      <a class="site-logo" href={base}><img class="site-logo-img" src={assetUrl('logo.png')} alt="" width="32" height="32" /><span>SmileTabLabo Wiki</span></a>
-      <form class="site-search" role="search" action={searchPageUrl()} method="get">
-        <input class="stl-input" id="site-search-input" name="q" type="search" placeholder="SmileTabLabo Wiki 内を検索" autocomplete="off" aria-label="検索" role="combobox" aria-expanded="false" aria-controls="search-suggestions" aria-autocomplete="list" />
-        <button class="stl-button" type="submit">検索</button>
-        <ul class="search-suggestions" id="search-suggestions" role="listbox" aria-label="検索候補"></ul>
-      </form>
-      <nav class="header-login">
-        <a href={editorAdminUrl}>ログイン</a>
-      </nav>
+      <div class="header-start">
+        <button class="stl-menu-toggle" id="stl-menu-toggle" type="button" aria-expanded="false" aria-controls="stl-main-menu" aria-label="メインメニューを開く">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16v2H2zM2 9h16v2H2zM2 14h16v2H2z" fill="currentColor"/></svg>
+        </button>
+        <a class="site-logo" href={base}><img class="site-logo-img" src={assetUrl('logo.png')} alt="" width="32" height="32" /><span>SmileTabLabo Wiki</span></a>
+      </div>
+      <div class="header-end">
+        <button class="stl-search-toggle" id="stl-search-toggle" type="button" aria-expanded="false" aria-controls="site-search-form" aria-label="検索を開く">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 1a7 7 0 015.605 11.191l5.102 5.102-1.414 1.414-5.102-5.102A7 7 0 118 1m0 2a5 5 0 100 10A5 5 0 008 3" fill="currentColor"/></svg>
+        </button>
+        <form class="site-search" id="site-search-form" role="search" action={searchPageUrl()} method="get">
+          <input class="stl-input" id="site-search-input" name="q" type="search" placeholder="SmileTabLabo Wiki内を検索" autocomplete="off" aria-label="検索" role="combobox" aria-expanded="false" aria-controls="search-suggestions" aria-autocomplete="list" />
+          <button class="stl-button" type="submit">検索</button>
+          <ul class="search-suggestions" id="search-suggestions" role="listbox" aria-label="検索候補"></ul>
+        </form>
+        <nav class="header-login">
+          <a href={editorAdminUrl}>ログイン</a>
+        </nav>
+      </div>
     </header>
 
     <div class="layout">
@@ -70,19 +93,33 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
         <nav aria-label="メインメニュー">
           <h3>メインメニュー</h3>
           <ul>
-            <li><a href={base}>トップページ</a></li>
+            <li><a href={base}>メインページ</a></li>
             <li><a href={recentUrl(1)}>最近の更新</a></li>
-            <li><a href={searchPageUrl()}>検索</a></li>
             <li><a href={pageUrl('category')}>カテゴリ一覧</a></li>
             <li><a href={pageUrl('project')}>配布物一覧</a></li>
           </ul>
         </nav>
-        {toc.length > 0 && (
+        {hasToc && (
           <nav class="toc" aria-label="目次">
             <h3>目次</h3>
             <ul class="toc-list">
-              {toc.map((t) => (
-                <li class={t.depth === 3 ? 'toc-h3' : ''}><a href={`#${t.id}`}>{t.text}</a></li>
+              <li class="toc-top"><a href="#">ページ先頭</a></li>
+              {tocTree.map((node) => (
+                <li class={node.children.length > 0 ? `toc-has-children${tocStartCollapsed ? ' toc-collapsed' : ''}` : undefined}>
+                  {node.children.length > 0 && (
+                    <button class="toc-toggle" type="button" aria-expanded={tocStartCollapsed ? 'false' : 'true'} aria-label={`${node.text}サブセクションを切り替えます`}>
+                      <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="m16.707 8.017-6 5.983H9.293l-6-5.983 1.414-1.414L10 11.896l5.293-5.293z" fill="currentColor"/></svg>
+                    </button>
+                  )}
+                  <a href={`#${node.id}`}>{node.text}</a>
+                  {node.children.length > 0 && (
+                    <ul>
+                      {node.children.map((child) => (
+                        <li><a href={`#${child.id}`}>{child.text}</a></li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
               ))}
             </ul>
           </nav>
@@ -90,31 +127,83 @@ const cspMeta = siteConfig.DEPLOY_TARGET === 'github-pages'
       </aside>
 
       <main class="main-column" id="content">
-        {isArticle && (
-          <nav class="page-tabs" aria-label="ページ操作">
-            <a href={pageUrl(slug!)} aria-current="page">ページ</a>
-            <a href={editUrl(collection ?? 'page', slug!)}>編集</a>
-            <a href={historyUrl(contentPath)}>履歴</a>
-            <details class="stl-tools">
-              <summary>ツール</summary>
-              <ul class="stl-tools-menu">
-                <li><a href={historyUrl(contentPath)}>ページ情報（GitHub の履歴）</a></li>
-                <li><a href={revisionUrl || pageUrl(slug!)}>固定リンク</a></li>
-              </ul>
+        <header class="mw-body-header vector-page-titlebar">
+          {hasToc && (
+            <details class="toc-dropdown">
+              <summary>目次</summary>
+              <nav class="toc" aria-label="目次">
+                <h3>目次</h3>
+                <ul class="toc-list">
+                  <li class="toc-top"><a href="#">ページ先頭</a></li>
+                  {tocTree.map((node) => (
+                    <li class={node.children.length > 0 ? `toc-has-children${tocStartCollapsed ? ' toc-collapsed' : ''}` : undefined}>
+                      {node.children.length > 0 && (
+                        <button class="toc-toggle" type="button" aria-expanded={tocStartCollapsed ? 'false' : 'true'} aria-label={`${node.text}サブセクションを切り替えます`}>
+                          <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="m16.707 8.017-6 5.983H9.293l-6-5.983 1.414-1.414L10 11.896l5.293-5.293z" fill="currentColor"/></svg>
+                        </button>
+                      )}
+                      <a href={`#${node.id}`}>{node.text}</a>
+                      {node.children.length > 0 && (
+                        <ul>
+                          {node.children.map((child) => (
+                            <li><a href={`#${child.id}`}>{child.text}</a></li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </nav>
             </details>
-          </nav>
-        )}
-        <article class="article">
-          <slot />
-        </article>
-        {categories.length > 0 && (
-          <div class="category-bar">
-            <span class="cat-label">カテゴリ:</span>
-            {categories.map((c, idx) => (
-              <span>{idx > 0 ? ' | ' : ''}<a href={pageUrl(c.slug)}>{c.name}</a></span>
-            ))}
+          )}
+          <h1 id="firstHeading">{heading}</h1>
+        </header>
+        {tabs !== 'none' && (
+          <div class="page-tabs">
+            <nav id="left-navigation" aria-label="名前空間">
+              <ul>
+                {tabs === 'article' && <li><a href={pageUrl(slug!)} aria-current="page">{namespaceLabel}</a></li>}
+                {tabs === 'mainpage' && <li><a href={base} aria-current="page">メインページ</a></li>}
+                {tabs === 'missing' && <li><a class="stl-new-link" href="#" aria-current="page">ページ</a></li>}
+              </ul>
+            </nav>
+            <nav id="right-navigation" aria-label="ページ操作">
+              <ul>
+                {tabs === 'article' && (
+                  <li><a href={pageUrl(slug!)} aria-current="page">閲覧</a></li>
+                  <li><a href={editUrl(collection ?? 'page', slug!)} title="このページを編集">編集</a></li>
+                  <li><a href={historyUrl(contentPath)} title="このページの過去の版">履歴表示</a></li>
+                  <li>
+                    <details class="stl-tools">
+                      <summary>ツール</summary>
+                      <div class="stl-tools-menu">
+                        <div class="stl-tools-group">全般</div>
+                        <ul>
+                          <li><a href={revisionUrl || pageUrl(slug!)}>この版への固定リンク</a></li>
+                          <li><a href={historyUrl(contentPath)}>ページ情報</a></li>
+                        </ul>
+                      </div>
+                    </details>
+                  </li>
+                )}
+                {tabs === 'mainpage' && <li><a href={base} aria-current="page">閲覧</a></li>}
+                {tabs === 'missing' && <li><a id="stl-create-tab" href="#">作成</a></li>}
+              </ul>
+            </nav>
           </div>
         )}
+        <div id="bodyContent">
+          <article class="article">
+            <slot />
+          </article>
+          {categories.length > 0 && (
+            <div id="catlinks" class="catlinks">
+              <div id="mw-normal-catlinks" class="mw-normal-catlinks">
+                <a href={pageUrl('category')}>カテゴリ</a>: <ul>{categories.map((c) => <li><a href={pageUrl(c.slug)}>{c.name}</a></li>)}</ul>
+              </div>
+            </div>
+          )}
+        </div>
       </main>
     </div>
 

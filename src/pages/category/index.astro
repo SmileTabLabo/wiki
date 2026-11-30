@@ -38,8 +38,7 @@ const restHtml = categories
   .join('');
 ---
 
-<BaseLayout title="カテゴリ一覧">
-  <h1>カテゴリ一覧</h1>
+<BaseLayout title="カテゴリ一覧" heading="カテゴリ一覧">
   <ul>
     <Fragment set:html={rootsHtml + restHtml} />
   </ul>

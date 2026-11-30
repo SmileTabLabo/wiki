@@ -15,7 +15,6 @@ type Props = ProjectListProps;
 const { assembled, links } = Astro.props;
 ---
 
-<BaseLayout title="配布物一覧" links={links}>
-  <h1>配布物一覧</h1>
+<BaseLayout title="配布物一覧" heading="配布物一覧" links={links}>
   <Fragment set:html={assembled} />
 </BaseLayout>

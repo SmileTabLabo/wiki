@@ -57,10 +57,18 @@
   background: transparent; border: 1px solid transparent; border-radius: var(--border-radius-base); cursor: pointer;
 }
 .stl-menu-toggle:hover { background: var(--background-color-interactive-subtle); }
+.header-start, .header-end { display: flex; align-items: center; gap: var(--spacing-100); }
+.header-end { flex: 1; }
+.stl-search-toggle {
+  display: none; align-items: center; justify-content: center;
+  width: var(--min-size-interactive-pointer); height: var(--min-size-interactive-pointer);
+  background: transparent; border: 1px solid transparent; border-radius: var(--border-radius-base); cursor: pointer;
+}
+.stl-search-toggle:hover { background: var(--background-color-interactive-subtle); }
 .site-logo { display: flex; align-items: center; gap: var(--spacing-50); color: var(--color-base); font-weight: bold; white-space: nowrap; }
 .site-logo:hover, .site-logo:visited { color: var(--color-base); text-decoration: none; }
 .site-logo-img { width: 32px; height: 32px; display: block; }
-.site-search { flex: 1; max-width: 480px; margin: 0 auto; position: relative; display: flex; gap: var(--spacing-50); }
+.site-search { flex: 1; max-width: 480px; position: relative; display: flex; gap: var(--spacing-50); }
 .site-search .stl-input { flex: 1; min-width: 0; font-size: var(--font-size-small); }
 .search-suggestions {
   position: absolute; top: calc(100% + var(--spacing-12)); left: 0; right: 0; z-index: 50;
@@ -82,10 +90,11 @@
 
 /* ===== ページ操作ナビ（見た目はタブ、実体は nav リンク） ===== */
 .page-tabs {
-  display: flex; align-items: stretch; gap: var(--spacing-25);
+  display: flex; align-items: stretch; justify-content: space-between; gap: var(--spacing-25);
   border-bottom: 1px solid var(--border-color-subtle); margin-bottom: var(--spacing-75);
   font-size: var(--font-size-small);
 }
+.page-tabs ul { display: flex; align-items: stretch; gap: var(--spacing-25); list-style: none; margin: 0; padding: 0; }
 .page-tabs a {
   display: inline-flex; align-items: center; min-height: var(--min-size-interactive-pointer);
   padding: 0 var(--spacing-75); color: var(--color-progressive);
@@ -93,7 +102,9 @@
 }
 .page-tabs a:hover { text-decoration: none; border-bottom-color: var(--border-color-subtle); }
 .page-tabs a[aria-current='page'] { color: var(--color-base); border-bottom-color: var(--color-progressive); font-weight: bold; }
-.page-tabs .stl-tools { margin-left: auto; position: relative; }
+.page-tabs a.stl-new-link { color: var(--color-destructive); }
+.page-tabs a.stl-new-link[aria-current='page'] { color: var(--color-destructive); border-bottom-color: var(--color-destructive); }
+.page-tabs .stl-tools { position: relative; }
 .stl-tools summary {
   display: inline-flex; align-items: center; min-height: var(--min-size-interactive-pointer);
   padding: 0 var(--spacing-75); color: var(--color-progressive); cursor: pointer; list-style: none;
@@ -105,8 +116,47 @@
   border-radius: var(--border-radius-base); box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.06);
   padding: var(--spacing-25) 0; margin: 0; list-style: none;
 }
+.stl-tools-menu ul { list-style: none; margin: 0; padding: 0; }
 .stl-tools-menu a { display: block; padding: var(--spacing-35) var(--spacing-75); color: var(--color-base); border-bottom: none; margin: 0; min-height: 0; }
 .stl-tools-menu a:hover { background: var(--background-color-interactive-subtle); text-decoration: none; }
+.stl-tools-group {
+  padding: var(--spacing-35) var(--spacing-75); font-weight: bold; color: var(--color-subtle);
+  border-bottom: 1px solid var(--border-color-muted);
+}
+
+/* ===== 目次ドロップダウン（1120px 未満でタイトルバーに出す） ===== */
+.toc-dropdown { display: none; position: relative; flex: none; }
+.toc-dropdown summary {
+  display: inline-flex; align-items: center; min-height: var(--min-size-interactive-pointer);
+  padding: 0 var(--spacing-75); color: var(--color-progressive); cursor: pointer; list-style: none;
+  font-size: var(--font-size-small);
+}
+.toc-dropdown summary::-webkit-details-marker { display: none; }
+.toc-dropdown .toc {
+  position: absolute; left: 0; top: 100%; z-index: 60; min-width: 220px; max-width: 85vw;
+  background: var(--background-color-base); border: 1px solid var(--border-color-subtle);
+  border-radius: var(--border-radius-base); box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.06);
+  padding: var(--spacing-75) var(--spacing-100); margin: 0;
+}
+.toc-dropdown .toc h3 {
+  font-size: var(--font-size-small); font-weight: bold; color: var(--color-base);
+  border-bottom: 1px solid var(--border-color-muted); padding-bottom: var(--spacing-25);
+  margin: 0 0 var(--spacing-50);
+}
+
+/* ===== カテゴリ欄（catlinks） ===== */
+.catlinks {
+  clear: both; margin-top: var(--spacing-150); border: 1px solid var(--border-color-subtle);
+  border-radius: var(--border-radius-base); background: var(--background-color-neutral-subtle);
+  padding: var(--spacing-35) var(--spacing-75); font-size: var(--font-size-small); line-height: var(--line-height-small);
+}
+.catlinks a { text-decoration: none; }
+.mw-normal-catlinks ul { display: inline; list-style: none; margin: 0; padding: 0; }
+.mw-normal-catlinks li { display: inline; }
+.mw-normal-catlinks li + li {
+  border-left: 1px solid var(--border-color-subtle);
+  margin-left: var(--spacing-50); padding-left: var(--spacing-50);
+}
 
 /* ===== Message（notice / warning / error / success） ===== */
 .stl-message {
@@ -134,10 +184,12 @@
 .search-form .stl-input { flex: 1; min-width: 0; }
 .search-results { list-style: none; margin: var(--spacing-100) 0; padding: 0; }
 .search-results li { margin: 0 0 var(--spacing-100); }
-.search-results h3 { font-size: var(--font-size-large); line-height: var(--line-height-large); margin: 0 0 var(--spacing-12); }
-.search-results p { font-size: var(--font-size-small); line-height: var(--line-height-small); margin: 0; }
-.search-result-collection { font-size: var(--font-size-small); color: var(--color-subtle); margin-left: var(--spacing-50); }
-.search-results mark { background: var(--background-color-warning-subtle); color: inherit; padding: 0 1px; }
+.mw-search-result-heading { font-size: var(--font-size-large); line-height: var(--line-height-large); margin: 0 0 var(--spacing-12); }
+.searchresult { font-size: var(--font-size-small); line-height: var(--line-height-small); margin: 0; }
+.mw-search-result-data { font-size: var(--font-size-small); line-height: var(--line-height-small); color: var(--color-subtle); }
+.searchmatch { font-weight: bold; }
+.mw-search-results-info { margin: var(--spacing-50) 0; }
+.search-pager { display: flex; gap: var(--spacing-50); align-items: center; flex-wrap: wrap; font-size: var(--font-size-small); margin: var(--spacing-100) 0; }
 
 /* ===== ページ送り ===== */
 .stl-pagination { display: flex; gap: var(--spacing-50); align-items: center; font-size: var(--font-size-small); margin: var(--spacing-100) 0; }

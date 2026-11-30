@@ -1,11 +1,9 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { assetUrl, searchPageUrl } from '../lib/url.js';
+import { newPageUrl, searchPageUrl } from '../lib/url.js';
 ---
 
-<BaseLayout title="ページが見つかりません">
-  <h1>ページが見つかりません</h1>
-  <p>指定されたページは存在しないか、移動した可能性があります。</p>
-  <p><a href={assetUrl('')}>トップページ</a> / <a href={searchPageUrl()}>検索</a></p>
+<BaseLayout title="ページが見つかりません" heading="ページが見つかりません" tabs="missing">
+  <p>現在このページには内容がありません。他のページ内で<a id="stl-notfound-search" href={`${searchPageUrl()}?q=`}>このページ名を検索</a><span id="stl-notfound-create-wrap">するか、<a id="stl-notfound-create" href={newPageUrl('')}>このページを作成</a>できます</span>。</p>
   <script src="../scripts/redirect404.ts"></script>
 </BaseLayout>

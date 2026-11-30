@@ -12,18 +12,30 @@ export function initSections() {
   let active = false;
 
   interface Section {
+    /** 節の見出し要素（h2 そのもの、または mw-heading の包み div） */
+    container: HTMLElement;
+    /** h2 要素（mw-section-heading の class と開閉ボタンを付ける） */
     heading: HTMLElement;
     body: HTMLDivElement;
     button: HTMLButtonElement | null;
   }
   let sections: Section[] = [];
 
+  // 節の開始は、直接の h2 と、mw-heading で包まれた h2 の両方がある（C-6）
+  function isSectionStart(el: Element): boolean {
+    if (el.tagName === 'H2') return true;
+    return el.classList.contains('mw-heading') && !!el.querySelector(':scope > h2');
+  }
+  function headingOf(el: Element): HTMLElement {
+    return (el.tagName === 'H2' ? el : el.querySelector(':scope > h2')) as HTMLElement;
+  }
+
   function moveInfoboxAfterLead() {
     const infobox = article!.querySelector('.infobox');
     if (!infobox) return;
-    // リード（最初の h2 より前）にある最初の段落の後へ移す
+    // リード（最初の節見出しより前）にある最初の段落の後へ移す
     for (const el of Array.from(article!.children)) {
-      if (el.tagName === 'H2') break;
+      if (isSectionStart(el)) break;
       if (el.tagName === 'P') {
         el.after(infobox);
         return;
@@ -38,25 +50,24 @@ export function initSections() {
     sections = [];
     let current: Section | null = null;
     for (const el of Array.from(article!.children)) {
-      if (el.tagName === 'H2') {
+      if (isSectionStart(el)) {
+        const container = el as HTMLElement;
         const body = document.createElement('div');
         body.className = 'mw-section-body';
         body.id = `mw-section-body-${sections.length}`;
-        el.after(body);
-        const heading = el as HTMLElement;
+        container.after(body);
+        const heading = headingOf(container);
         heading.classList.add('mw-section-heading');
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'mw-section-toggle';
         button.setAttribute('aria-expanded', 'false');
         button.setAttribute('aria-controls', body.id);
-        // 節の編集リンクは button の中に入れず、後ろへ分ける（対話要素の入れ子を避ける）
-        const editSpan = heading.querySelector('.stl-section-edit');
-        if (editSpan) editSpan.remove();
+        // 節の編集リンク（mw-editsection）は見出し要素の外（包み div 内の h2 の直後）に
+        // あるため、button へ移すのは h2 の中身だけでよい（対話要素の入れ子にならない）
         while (heading.firstChild) button.appendChild(heading.firstChild);
         heading.appendChild(button);
-        if (editSpan) heading.appendChild(editSpan);
-        current = { heading, body, button };
+        current = { container, heading, body, button };
         sections.push(current);
         const section = current;
         button.addEventListener('click', () => {
@@ -105,7 +116,7 @@ export function initSections() {
     const target = document.getElementById(id);
     if (!target) return;
     for (const s of sections) {
-      if (s.heading === target || s.body.contains(target)) {
+      if (s.container === target || s.container.contains(target) || s.body.contains(target)) {
         s.body.classList.remove('hidden');
         s.heading.classList.add('open');
         s.button?.setAttribute('aria-expanded', 'true');

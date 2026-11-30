@@ -13,8 +13,7 @@ const { page, assembled, links } = Astro.props;
 const name = cleanText(String(page.data.name ?? page.slug));
 ---
 
-<BaseLayout title={`${name} の参照元`} slug={page.slug} collection={page.collection} links={links}>
-  <h1>{name}</h1>
+<BaseLayout title={`${name} の参照元`} heading={`「${name}」へリンクしているページ`} slug={page.slug} collection={page.collection} links={links}>
   <p><a href={pageUrl(page.slug)}>← {name}</a></p>
   <Fragment set:html={assembled} />
 </BaseLayout>

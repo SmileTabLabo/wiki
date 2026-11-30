@@ -9,8 +9,7 @@ const pages = loadPages();
 const categories = pages.filter((p) => p.collection === 'category' && !p.virtual);
 const recent = recentChanges(10);
 ---
-<BaseLayout title="トップページ">
-  <h1>SmileTabLabo Wiki へようこそ</h1>
+<BaseLayout title="トップページ" heading="SmileTabLabo Wiki へようこそ" tabs="mainpage">
   <p>SmileTabLabo Wiki は、ハードウェア・ソフトウェア全般の解析・改造・復旧・開発に関する知識を集める Wiki です。機器・部品・ソフトウェア・手法・解析記録・配布物を扱います。</p>
 
   <h2>カテゴリ</h2>

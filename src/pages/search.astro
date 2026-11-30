@@ -1,15 +1,16 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 ---
-<BaseLayout title="検索">
-  <h1>全文検索</h1>
+<BaseLayout title="検索結果" heading="検索結果">
   <form id="fulltext-form" class="search-form" role="search">
     <label class="stl-visually-hidden" for="fulltext-input">検索語</label>
     <input class="stl-input" id="fulltext-input" type="search" name="q" placeholder="検索語" />
     <button class="stl-button stl-button--progressive" type="submit">検索</button>
   </form>
   <p id="search-status" role="status"></p>
-  <ol id="search-results" class="search-results"></ol>
-  <div id="search-more"></div>
+  <div id="search-info" class="mw-search-results-info"></div>
+  <div id="search-pager-top" class="search-pager"></div>
+  <ul id="search-results" class="mw-search-results search-results"></ul>
+  <div id="search-pager-bottom" class="search-pager"></div>
   <script src="../scripts/search.ts"></script>
 </BaseLayout>

@@ -52,15 +52,93 @@ export function membersPageHtml(members: PageEntry[], n: number): string {
   return memberListHtml(slice);
 }
 
-export function childCategoriesHtml(category: PageEntry): string {
+/** 下位カテゴリのページ一覧（名前順） */
+export function childCategoryPages(category: PageEntry): PageEntry[] {
   const g = getGraph();
-  const children = sortByName(
+  return sortByName(
     (g.catChildren.get(category.slug) ?? [])
       .map((s) => g.bySlug.get(s))
       .filter((p): p is PageEntry => !!p),
   );
+}
+
+export function childCategoriesHtml(category: PageEntry): string {
+  const children = childCategoryPages(category);
   if (!children.length) return '<p>子カテゴリはありません。</p>';
   return memberListHtml(children);
+}
+
+/** 下位カテゴリの件数の文言（CategoryViewer の category-subcat-count 相当） */
+export function subcatCountText(total: number, shown: number): string {
+  if (shown >= total) return 'このカテゴリには以下の下位カテゴリのみが含まれています。';
+  return `このカテゴリには ${total} 個の下位カテゴリが含まれており、そのうち以下の ${shown} 個を表示しています。`;
+}
+
+/** 所属ページの件数の文言（CategoryViewer の category-article-count 相当） */
+export function memberCountText(total: number, shown: number): string {
+  if (shown >= total) return 'このカテゴリには以下のページのみが含まれています。';
+  return `このカテゴリには ${total} ページが含まれており、そのうち以下の ${shown} ページを表示しています。`;
+}
+
+/**
+ * カテゴリページの前後リンク（CategoryViewer の getSectionPagingLinks 相当）。
+ * 「(前のページ) (次のページ)」の形で、端では該当側をリンクにせず文字だけ残す。
+ */
+export function categoryPagingLinksHtml(opts: { slug: string; current: number; pages: number }): string {
+  if (opts.pages <= 1) return '';
+  const prev = opts.current > 1
+    ? `<a href="${pageUrl(opts.slug, { page: opts.current - 1 })}">前のページ</a>`
+    : '前のページ';
+  const next = opts.current < opts.pages
+    ? `<a href="${pageUrl(opts.slug, { page: opts.current + 1 })}">次のページ</a>`
+    : '次のページ';
+  return `<nav class="stl-pagination" aria-label="ページ送り"${sysAttr}>(${prev}) (${next})</nav>`;
+}
+
+/** #mw-pages の節（見出し・件数の文言・上下の前後リンク・一覧） */
+export function mwPagesSectionHtml(opts: {
+  slug: string;
+  categoryName: string;
+  total: number;
+  shown: number;
+  current: number;
+  pages: number;
+  listHtml: string;
+  afterHtml?: string;
+}): string {
+  const paging = categoryPagingLinksHtml(opts);
+  return `<div id="mw-pages"${sysAttr}><h2${sysAttr}>カテゴリ「${esc(opts.categoryName)}」にあるページ</h2>` +
+    `<p>${memberCountText(opts.total, opts.shown)}</p>${paging}${opts.listHtml}${paging}${opts.afterHtml ?? ''}</div>`;
+}
+
+/**
+ * カテゴリページの生成部分全体（CategoryViewer の mw-category-generated 相当）。
+ * 下位カテゴリ → 所属ページの順で、空の節は出さない。両方とも空なら空の案内だけを出す。
+ */
+export function categoryGeneratedHtml(category: PageEntry): { html: string; total: number; pages: number } {
+  const g = getGraph();
+  const children = childCategoryPages(category);
+  const direct = directMembersHtml(category);
+  let inner = '';
+  if (children.length) {
+    inner += `<div id="mw-subcategories"${sysAttr}><h2${sysAttr}>下位カテゴリ</h2>` +
+      `<p>${subcatCountText(children.length, children.length)}</p>${memberListHtml(children)}</div>`;
+  }
+  if (direct.total > 0) {
+    const allLink = `<p><a href="${allMembersUrl(category.slug)}">配下の全ページ（${g.allMembers(category.slug).length}件）</a></p>`;
+    inner += mwPagesSectionHtml({
+      slug: category.slug,
+      categoryName: pageNameOf(category),
+      total: direct.total,
+      shown: Math.min(direct.total, MEMBERS_PER_PAGE),
+      current: 1,
+      pages: direct.pages,
+      listHtml: direct.html,
+      afterHtml: allLink,
+    });
+  }
+  if (!inner) inner = '<p>現在このカテゴリには、ページまたはメディアがありません。</p>';
+  return { html: `<div class="mw-category-generated"${sysAttr}>${inner}</div>`, total: direct.total, pages: direct.pages };
 }
 
 /** ページ分けナビゲーション */

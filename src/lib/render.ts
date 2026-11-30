@@ -85,11 +85,18 @@ export function renderMarkdown(
           ctx.toc.push({ depth: token.depth, text: stripTags(inline), id });
         }
         const notice = token.llmNotice ? LLM_NOTICE_HTML : '';
+        // 節の編集リンクは MediaWiki と同じ形にする（C-6）: 見出し要素の外（直後）に置き、
+        // 括弧は mw-editsection-bracket に分けて、リンク文字列は「編集」だけにする
         const editLink =
-          opts.sectionEditBase && (token.depth === 2 || token.depth === 3)
-            ? `<span class="stl-section-edit"${sysAttr}><a href="${esc(opts.sectionEditBase)}?section=${encodeURIComponent(id)}"${sysAttr}>[編集]</a></span>`
+          opts.sectionEditBase && token.depth >= 2 && token.depth <= 6
+            ? `<span class="mw-editsection"${sysAttr}><span class="mw-editsection-bracket"${sysAttr}>[</span><a href="${esc(opts.sectionEditBase)}?section=${encodeURIComponent(id)}" title="節を編集: ${esc(stripTags(inline))}"${sysAttr}>編集</a><span class="mw-editsection-bracket"${sysAttr}>]</span></span>`
             : '';
-        return `<h${token.depth} id="${esc(id)}"${sysAttr}>${inline}${editLink}</h${token.depth}>\n${notice}`;
+        const headingHtml = `<h${token.depth} id="${esc(id)}"${sysAttr}>${inline}</h${token.depth}>${editLink}`;
+        // H1 はレイアウト側の見出しなので包まない。本文の H2〜H6 を mw-heading で包む
+        if (token.depth >= 2 && token.depth <= 6) {
+          return `<div class="mw-heading mw-heading${token.depth}"${sysAttr}>${headingHtml}</div>\n${notice}`;
+        }
+        return `${headingHtml}\n${notice}`;
       },
       table(token: any) {
         const header = token.header
@@ -120,7 +127,7 @@ export function renderMarkdown(
       .join('');
     const fnId = ctx.claimHeadingId('脚注');
     ctx.toc.push({ depth: 2, text: '脚注', id: fnId });
-    html += `<h2 id="${esc(fnId)}"${sysAttr}>脚注</h2><div class="footnotes"${sysAttr}><ol>${items}</ol></div>`;
+    html += `<div class="mw-heading mw-heading2"${sysAttr}><h2 id="${esc(fnId)}"${sysAttr}>脚注</h2></div><div class="footnotes"${sysAttr}><ol>${items}</ol></div>`;
   }
 
   // ページ側で他要素とまとめて1回だけサニタイズする場合は sanitize: false（W-11）
