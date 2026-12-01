@@ -157,4 +157,17 @@ describe('renderMarkdown', () => {
     expect(html).toContain('status-ok');
     expect(toc.some((t) => t.text === '分解')).toBe(true);
   });
+
+  it('節編集リンクはアイコンとラベルを持ち、サニタイズ後も残る（M-SEC-4）', () => {
+    const { html } = renderMarkdown('## 分解\n\n本文', {
+      sectionEditBase: 'https://editor.example/admin/#/edit/device/z581kl',
+    });
+    expect(html).toContain('class="mw-editsection"');
+    expect(html).toContain('class="mw-editsection-bracket"');
+    expect(html).toContain('title="節を編集: 分解"');
+    // アイコン（span 包み）と「編集」ラベルの span がサニタイズで剥がれないこと
+    expect(html).toContain('class="mw-editsection-icon"');
+    expect(html).toContain('<svg');
+    expect(html).toContain('class="mw-editsection-label">編集</span>');
+  });
 });

@@ -3,7 +3,6 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { loadPages } from '../../../lib/content';
 import { backlinkPaths, BACKLINKS_PER_PAGE, type BacklinkPageProps } from '../../../lib/backlinkpages';
 import { reverseLinks } from '../../../lib/content';
-import { pageUrl } from '../../../lib/url.js';
 import { cleanText } from '../../../lib/slug.js';
 
 export function getStaticPaths() {
@@ -23,6 +22,5 @@ const name = cleanText(String(page.data.name ?? page.slug));
 ---
 
 <BaseLayout title={`${name} の参照元`} heading={`「${name}」へリンクしているページ`} slug={page.slug} collection={page.collection} links={links}>
-  <p><a href={pageUrl(page.slug)}>← {name}</a></p>
   <Fragment set:html={assembled} />
 </BaseLayout>

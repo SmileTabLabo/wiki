@@ -284,19 +284,22 @@ describe('最近の更新: 古い側のページがコミット追加で変わ�
     for (let n = 131; n < 151; n++) commitN(n);
     runBuild(env2);
     const d = path.join(root2, 'dist');
-    // 最古のチャンク（コミット0〜49）が p/4 にでき、ナビの総数が 4 になる
+    // 行（コミット×ページ）単位で平らにして50行ずつ割るため、
+    // 最古のチャンクは「コミット0の3行＋コミット1〜47」で p/4 になり、ナビの総数が 4 になる
     const p4 = fs.readFileSync(path.join(d, 'recent/p/4/index.html'), 'utf-8');
     expect(p4).toContain('更新 0');
-    expect(p4).toContain('更新 49');
+    expect(p4).toContain('更新 47');
+    expect(p4).not.toContain('更新 48');
     expect(p4).toContain('4 / 4');
-    // p/2 はコミット100〜149、ナビも総数4で描き直されている
+    // p/2 はコミット98〜147、ナビも総数4で描き直されている
     const p2 = fs.readFileSync(path.join(d, 'recent/p/2/index.html'), 'utf-8');
     expect(p2).toContain('更新 100');
     expect(p2).toContain('2 / 4');
-    // 最新ページはコミット150だけのチャンク
+    // 最新ページはコミット148〜150のチャンク
     const top = fs.readFileSync(path.join(d, 'recent/index.html'), 'utf-8');
     expect(top).toContain('更新 150');
-    expect(top).not.toContain('更新 149');
+    expect(top).toContain('更新 148');
+    expect(top).not.toContain('更新 147');
     runBuild(env2Full, ['--full']);
     expectSameTrees(d, path.join(root2, 'full-dist'));
     expectSameTrees(path.join(root2, 'search'), path.join(root2, 'full-search'), true);

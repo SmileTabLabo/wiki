@@ -49,6 +49,8 @@
 .article .mw-heading > h2, .article .mw-heading > h3, .article .mw-heading > h4, .article .mw-heading > h5, .article .mw-heading > h6 { border-bottom: none; margin: 0; padding-bottom: 0; }
 .mw-editsection { font-family: var(--font-family-sans); font-size: var(--font-size-small); font-weight: normal; }
 .mw-editsection a { text-decoration: none; }
+/* 節編集のアイコンはモバイルだけ出す（M-SEC-4）。デスクトップは「[編集]」の文字リンク */
+.mw-editsection-icon { display: none; }
 
 /* 表の横スクロール領域 */
 .stl-table-wrap { overflow-x: auto; margin: var(--spacing-75) 0; }
@@ -118,25 +120,59 @@
   font-size: var(--font-size-small); background: var(--background-color-neutral-subtle);
 }
 
-/* モバイルの節開閉（Minerva 準拠。矢印は見出し左、行全体タップ、アニメーションなし） */
-.mobile-section-toggle { display: none; }
+/* モバイルの節開閉と節編集（Minerva 準拠、M-SEC-1〜4。アニメーションなし） */
 @media (max-width: 639px) { /* --min-width-breakpoint-tablet: 640px の手前 */
   .infobox { float: none; width: 100%; margin: 0 0 var(--spacing-75); }
   .article .mw-heading2 { border-bottom-color: var(--border-color-muted); }
-  .article h2.mw-section-heading {
-    position: relative; padding-left: var(--spacing-150);
-  }
+
+  /* 見出し行は flex で縦中央。見出しが横幅を持ち、節編集は右端へ寄る */
+  .article .mw-heading { align-items: center; flex-wrap: nowrap; }
+  .article .mw-heading > h2, .article .mw-heading > h3, .article .mw-heading > h4,
+  .article .mw-heading > h5, .article .mw-heading > h6 { flex: 1 1 auto; min-width: 0; }
+
+  /* 当たり判定は見出し行全体（M-SEC-1）。畳める節の行だけ cursor を付ける */
+  .article .mw-heading.mw-collapsible { cursor: pointer; }
+
+  /* 矢印は見出しの後ろに挿入したボタンを order で左端へ（M-SEC-2）。
+     中身のアイコンは開閉で expand / collapse を入れ替える（回転ではない） */
   .mw-section-toggle {
-    display: inline; background: none; border: none; padding: 0; margin: 0;
-    font: inherit; color: inherit; text-align: left; cursor: pointer;
-    min-height: var(--min-size-interactive-touch);
+    order: -1; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: none; border: none; padding: 0; margin: 0 6px 0 0;
+    max-height: 32px; color: inherit; cursor: pointer;
   }
-  .article h2.mw-section-heading::before {
-    content: ''; position: absolute; left: var(--spacing-12); top: 50%;
-    width: 8px; height: 8px; margin-top: -4px;
-    border-right: 2px solid var(--color-subtle); border-bottom: 2px solid var(--color-subtle);
-    transform: rotate(-45deg);
+  .mw-section-toggle-icon { display: inline-flex; }
+  .mw-section-toggle-icon svg { display: block; }
+  /* フォーカスはボタンでなく見出し行全体に出す（実物の :has 規則と同じ） */
+  .mw-section-toggle:focus-visible { outline: none; }
+  .article .mw-heading:has(> .mw-section-toggle:focus-visible) {
+    outline: 2px solid var(--border-color-progressive--focus);
+    outline-offset: 1px;
   }
-  .article h2.mw-section-heading.open::before { transform: rotate(45deg); }
-  .mw-section-body.hidden { display: none; }
+
+  /* 節編集は行の右端にあるアイコンだけのボタン（M-SEC-4）。
+     margin-right は、タッチ寸法の正方形（44px）の中で 20px のアイコンが右端に
+     揃うよう、(20px - 44px) / 2 = -12px をトークンから導く（実物の -12px と同値）。
+     上下の -1em は、44px のボタンが見出し行の高さを押し広げないため */
+  .mw-editsection {
+    margin-left: auto; margin-right: calc((20px - var(--min-size-interactive-touch)) / 2);
+    margin-top: -1em; margin-bottom: -1em;
+    align-self: center; flex: none;
+  }
+  .mw-editsection-bracket { display: none; }
+  .mw-editsection a {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: var(--min-size-interactive-touch); min-height: var(--min-size-interactive-touch);
+  }
+  .mw-editsection-icon { display: inline-flex; }
+  .mw-editsection-icon svg { display: block; }
+  /* 「編集」の文字は視覚的に隠し、読み上げには残す */
+  .mw-editsection-label {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  /* 節を閉じている間は鉛筆を隠す（実物の aria-expanded 連動と同じ） */
+  .article .mw-heading:has(> .mw-section-toggle[aria-expanded='false']) .mw-editsection {
+    visibility: hidden;
+  }
 }

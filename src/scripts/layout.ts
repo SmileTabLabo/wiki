@@ -4,18 +4,21 @@
 import { initSuggest } from './suggest';
 import { initSections } from './sections';
 
-/** メインメニューのドロワー（1120px 未満）。Esc で閉じ、デスクトップ幅では通常表示に戻す */
+/** メインメニューのドロワー（1120px 未満）。背景の幕のタップと Esc で閉じ、デスクトップ幅では通常表示に戻す */
 function initMenuDrawer() {
   const toggle = document.getElementById('stl-menu-toggle') as HTMLButtonElement | null;
   const menu = document.getElementById('stl-main-menu');
+  const mask = document.getElementById('stl-menu-mask');
   if (!toggle || !menu) return;
   const desktop = window.matchMedia('(min-width: 1120px)'); // --min-width-breakpoint-desktop
   const setOpen = (open: boolean) => {
     menu.classList.toggle('open', open);
+    mask?.classList.toggle('open', open);
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-label', open ? 'メインメニューを閉じる' : 'メインメニューを開く');
   };
   toggle.addEventListener('click', () => setOpen(!menu.classList.contains('open')));
+  mask?.addEventListener('click', () => setOpen(false));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && menu.classList.contains('open')) {
       setOpen(false);
@@ -72,18 +75,52 @@ function initTocCurrent() {
   }
 }
 
-/** 検索の畳み込み（640px 未満でアイコンボタン化。開いたら入力欄へフォーカス） */
+/**
+ * モバイルの検索ダイアログ（S-1）。開閉は URL のハッシュ `#/search` と連動し、
+ * ブラウザの「戻る」で閉じる。開いたら入力欄へフォーカスし、閉じたら検索アイコンへ戻す。
+ */
 function initSearchToggle() {
   const toggle = document.getElementById('stl-search-toggle') as HTMLButtonElement | null;
   const form = document.getElementById('site-search-form');
   const input = document.getElementById('site-search-input') as HTMLInputElement | null;
+  const closeBtn = document.getElementById('stl-search-close') as HTMLButtonElement | null;
   if (!toggle || !form) return;
+  const isOpen = () => form.classList.contains('open');
+  const openDialog = () => {
+    if (isOpen()) return;
+    form.classList.add('open');
+    document.body.classList.add('stl-search-open');
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.setAttribute('aria-label', '検索を閉じる');
+    input?.focus();
+  };
+  const closeDialog = () => {
+    if (!isOpen()) return;
+    form.classList.remove('open');
+    document.body.classList.remove('stl-search-open');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', '検索を開く');
+    toggle.focus();
+  };
+  // ハッシュが #/search の間だけ開く。それ以外のハッシュ（節へのリンクなど）では閉じる
+  const mobile = window.matchMedia('(max-width: 639px)'); // ダイアログはモバイル幅だけ
+  const syncFromHash = () => {
+    if (location.hash === '#/search' && mobile.matches) openDialog();
+    else closeDialog();
+  };
+  const requestClose = () => {
+    // ハッシュを履歴に残したまま閉じると「戻る」の履歴が壊れるので、履歴を戻して閉じる
+    if (location.hash === '#/search') history.back();
+    else closeDialog();
+  };
   toggle.addEventListener('click', () => {
-    const open = form.classList.toggle('open');
-    toggle.setAttribute('aria-expanded', String(open));
-    toggle.setAttribute('aria-label', open ? '検索を閉じる' : '検索を開く');
-    if (open) input?.focus();
+    if (isOpen()) requestClose();
+    else if (location.hash === '#/search') openDialog();
+    else location.hash = '/search';
   });
+  closeBtn?.addEventListener('click', requestClose);
+  window.addEventListener('hashchange', syncFromHash);
+  syncFromHash();
 }
 
 function init() {

@@ -81,11 +81,27 @@ export function lastCommitForPage(page: PageEntry): FileCommit | null {
   };
 }
 
-/** ページの最終更新日表示: git の最終コミット日時を優先し、無ければ frontmatter の updated */
+const mwDateFmt = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short',
+});
+
+/** unix 秒 → MediaWiki の日本語日時「2026年11月28日 (土) 14:32」（Asia/Tokyo） */
+export function formatDateTimeMw(unixSec: number): string {
+  const d = new Date(unixSec * 1000);
+  const parts = mwDateFmt.formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return `${get('year')}年${get('month')}月${get('day')}日 (${get('weekday')}) ${timeFmt.format(d)}`;
+}
+
+/** ページの最終更新表示: git の最終コミット日時（日時）を優先し、無ければ frontmatter の updated */
 export function pageUpdatedStr(page: PageEntry): string {
   const h = loadHistory();
   const f = h.files[page.path];
-  if (f) return formatDate(f.time);
+  if (f) return formatDateTimeMw(f.time);
   return updatedStr(page);
 }
 

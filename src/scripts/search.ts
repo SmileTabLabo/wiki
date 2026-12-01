@@ -1,13 +1,11 @@
 // 全文検索ページ（W-18）。転置索引のシャードを取得し、
 // AND + tf-idf で並べる。結果表示は MediaWiki の Special:Search の構成に合わせる（7章）:
-// 件数の行、作成・既存の案内、offset/limit のページ送り（上と下）、
+// 件数の行（数字は太字）、offset/limit のページ送り（上と下）、
 // li.mw-search-result（見出し / 抜粋 / データ行）。
 // DOM は createElement と textContent だけで組み立てる。
 import { tokenize } from '../lib/tokenize.js';
 import { fnv1a, shardOf, scoreResults, scoreResultsOr, capTerms } from '../lib/search-core.js';
 import { collectionLabel } from '../lib/collections.js';
-import { normalizeText, queryKeys } from '../lib/normalize.js';
-import { slugProblem } from '../lib/slug.js';
 
 const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
 const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
@@ -20,7 +18,6 @@ const pagerTop = document.getElementById('search-pager-top');
 const pagerBottom = document.getElementById('search-pager-bottom');
 const LIMIT_CHOICES = [20, 50, 100, 250, 500];
 type DocEntry = [string, string, string?];
-type StructuredEntry = [string, string, string, string[], string[], string[], string, string[]?];
 
 interface Manifest {
   hash: string;
@@ -95,79 +92,6 @@ async function loadStopPostings(term: string, hash: string): Promise<Record<stri
   return (head[term] ?? {}) as Record<string, number>;
 }
 
-/** 構造化索引（s/）のシャード。配列の分割にも対応する。引けなければ null */
-async function loadStructuredShard(key: string, hash: string): Promise<StructuredEntry[] | null> {
-  const name = encodeURIComponent(key);
-  const first = await loadJson(`s/${name}.json`, hash);
-  if (first === null || first === undefined) return null;
-  if (Array.isArray(first)) return first as StructuredEntry[];
-  if (typeof (first as { split?: unknown }).split === 'number') {
-    const parts = await Promise.all(
-      Array.from({ length: (first as { split: number }).split }, (_, i) => loadJson(`s/${name}.${i}.json`, hash)),
-    );
-    if (parts.some((part) => !Array.isArray(part))) return null;
-    return parts.flatMap((part) => part as StructuredEntry[]);
-  }
-  return [];
-}
-
-/**
- * 正規化した問い合わせと名称・slug が完全一致するページを構造化索引から探す。
- * 候補（s/）は問い合わせの各語のキーで引く。引けない場合は null（不明）。
- */
-async function findExactPage(q: string, hash: string): Promise<StructuredEntry | null> {
-  const words = q
-    .split(/\s+/)
-    .map((w) => normalizeText(w))
-    .filter(Boolean);
-  if (!words.length) return null;
-  const keys = new Set<string>();
-  for (const w of words) {
-    for (const k of queryKeys(w)) keys.add(k);
-  }
-  const shards = await Promise.all([...keys].map((k) => loadStructuredShard(k, hash)));
-  const merged = new Map<string, StructuredEntry>();
-  for (const entries of shards) {
-    for (const e of entries ?? []) merged.set(e[0], e);
-  }
-  const nq = normalizeText(q);
-  for (const e of merged.values()) {
-    if (normalizeText(e[1]) === nq || normalizeText(e[0]) === nq) return e;
-  }
-  return null;
-}
-
-/** 新規作成画面の URL（url.js の newPageUrl 相当。編集側の origin はヘッダーのリンクから取る） */
-function newPageUrl(slug?: string): string {
-  const admin = document.querySelector('.header-login a')?.getAttribute('href') ?? '';
-  if (!admin) return '#';
-  return slug ? `${admin}#/new?slug=${encodeURIComponent(slug)}` : `${admin}#/new`;
-}
-
-/** 作成・既存の案内の1行を作る */
-function guidanceLine(exact: StructuredEntry | null, q: string): HTMLParagraphElement {
-  const p = document.createElement('p');
-  if (exact) {
-    p.appendChild(document.createTextNode('SmileTabLabo Wikiには「'));
-    const a = document.createElement('a');
-    a.href = `${siteBase}${exact[0]}/`;
-    a.textContent = exact[1];
-    p.appendChild(a);
-    p.appendChild(document.createTextNode('」という名前のページがあります。'));
-    return p;
-  }
-  const candidate = q.trim();
-  const slug = slugProblem(candidate) === null ? candidate : undefined;
-  p.appendChild(document.createTextNode('このウィキでページ「'));
-  const a = document.createElement('a');
-  a.href = newPageUrl(slug);
-  a.className = 'redlink';
-  a.textContent = q;
-  p.appendChild(a);
-  p.appendChild(document.createTextNode('」を新規作成しましょう。'));
-  return p;
-}
-
 function excerptNodes(excerpt: string, tokens: string[]): Node[] {
   const nodes: Node[] = [];
   const lower = excerpt.toLowerCase();
@@ -207,7 +131,12 @@ function pageUrl(q: string, offset: number, limit: number): string {
   return url.toString();
 }
 
-/** 「(前の20件 | 次の20件) (20 | 50 | 100 | 250 | 500 件) を表示」のページ送り */
+/**
+ * ページ送り。前後は「前のページ」「次のページ」の文字リンク
+ * （前は offset が 0 でないときだけ、次は結果が続くときだけ）。
+ * 件数の選択は「20 件 50 件 100 件 250 件 500 件」のラジオと「実行」ボタンで、
+ * 適用すると offset/limit のクエリで先頭から表示し直す。
+ */
 function renderPager(el: HTMLElement | null, q: string, total: number, offset: number, limit: number) {
   if (!el) return;
   el.replaceChildren();
@@ -217,19 +146,58 @@ function renderPager(el: HTMLElement | null, q: string, total: number, offset: n
     a.textContent = text;
     return a;
   };
-  el.appendChild(document.createTextNode('('));
-  if (offset > 0) el.appendChild(link(`前の${limit}件`, pageUrl(q, Math.max(0, offset - limit), limit)));
-  else el.appendChild(document.createTextNode(`前の${limit}件`));
-  el.appendChild(document.createTextNode(' | '));
-  if (offset + limit < total) el.appendChild(link(`次の${limit}件`, pageUrl(q, offset + limit, limit)));
-  else el.appendChild(document.createTextNode(`次の${limit}件`));
-  el.appendChild(document.createTextNode(') ('));
-  LIMIT_CHOICES.forEach((n, i) => {
-    if (i > 0) el.appendChild(document.createTextNode(' | '));
-    if (n === limit) el.appendChild(document.createTextNode(String(n)));
-    else el.appendChild(link(String(n), pageUrl(q, 0, n)));
+  const nav = document.createElement('div');
+  if (offset > 0) nav.appendChild(link('前のページ', pageUrl(q, Math.max(0, offset - limit), limit)));
+  if (offset + limit < total) {
+    if (nav.childNodes.length) nav.appendChild(document.createTextNode(' '));
+    nav.appendChild(link('次のページ', pageUrl(q, offset + limit, limit)));
+  }
+  if (nav.childNodes.length) el.appendChild(nav);
+  const limitForm = document.createElement('form');
+  limitForm.className = 'search-limit-form';
+  for (const n of LIMIT_CHOICES) {
+    const label = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'limit';
+    radio.value = String(n);
+    if (n === limit) radio.checked = true;
+    label.appendChild(radio);
+    label.appendChild(document.createTextNode(` ${n} 件`));
+    limitForm.appendChild(label);
+    limitForm.appendChild(document.createTextNode(' '));
+  }
+  const go = document.createElement('button');
+  go.type = 'submit';
+  go.textContent = '実行';
+  limitForm.appendChild(go);
+  limitForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const checked = limitForm.querySelector('input[name="limit"]:checked') as HTMLInputElement | null;
+    const chosen = checked ? Number(checked.value) : limit;
+    location.href = pageUrl(q, 0, LIMIT_CHOICES.includes(chosen) ? chosen : limit);
   });
-  el.appendChild(document.createTextNode(' 件) を表示'));
+  el.appendChild(limitForm);
+}
+
+/** 件数の行（数字は太字）: 「**1,693** 件中の **1** 件目から **20** 件目」 */
+function renderCountLine(total: number, start: number, end: number, note: string) {
+  if (!status) return;
+  status.replaceChildren();
+  const num = (n: number) => {
+    const b = document.createElement('strong');
+    b.textContent = n.toLocaleString('ja-JP');
+    return b;
+  };
+  status.appendChild(num(total));
+  status.appendChild(document.createTextNode(' 件中の '));
+  status.appendChild(num(start));
+  if (start !== end) {
+    status.appendChild(document.createTextNode(' 件目から '));
+    status.appendChild(num(end));
+  }
+  status.appendChild(document.createTextNode(' 件目'));
+  if (note) status.appendChild(document.createTextNode(note));
 }
 
 function currentLimitOffset(): { limit: number; offset: number } {
@@ -261,8 +229,6 @@ async function runSearch(q: string) {
     status.textContent = '索引を読み込めませんでした。';
     return;
   }
-  // 作成・既存の案内用に、構造化索引での完全一致を並行して引く
-  const exactPromise = findExactPage(q, manifest.hash);
   // よく出る語（文書の5割超）は通常の転置リストから外し、組み合わせ検索では
   // 問い合わせからも外す（計画 R-12）。その語だけで検索された場合は、
   // 語ごとの専用ファイル（x/）から遅延取得して検索する（M-3）
@@ -313,7 +279,6 @@ async function runSearch(q: string) {
       const none = document.createElement('p');
       none.textContent = '問い合わせに合致する検索結果はありませんでした。';
       info.appendChild(none);
-      info.appendChild(guidanceLine(await exactPromise, q));
     }
     return;
   }
@@ -367,11 +332,7 @@ async function runSearch(q: string) {
   }
   const start = offset + 1;
   const end = offset + batch.length;
-  status.textContent =
-    (start === end
-      ? `${total} 件中の ${start} 件目`
-      : `${total} 件中の ${start} 件目から ${end} 件目`) + note;
-  if (info) info.appendChild(guidanceLine(await exactPromise, q));
+  renderCountLine(total, start, end, note);
   renderPager(pagerTop, q, total, offset, limit);
   renderPager(pagerBottom, q, total, offset, limit);
 }

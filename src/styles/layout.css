@@ -14,6 +14,15 @@
 .sidebar-left ul { list-style: none; margin: 0; padding: 0; }
 .sidebar-left li { margin: var(--spacing-25) 0; }
 .sidebar-left a { display: block; padding: var(--spacing-12) 0; overflow-wrap: break-word; }
+/* ドロワー内のログイン（モバイルだけ出す。M-HDR-1 / M-MENU-1） */
+.stl-menu-login { display: none; }
+/* ドロワーの背景の幕（開いている間だけ、ドロワーのある幅で出す。M-MENU-1） */
+.stl-menu-mask { display: none; }
+/* モバイルのページ操作の行と最終更新バーは、モバイル幅だけ出す（M-PA-1 / M-LM-1） */
+.page-actions-menu { display: none; }
+.last-modified-bar { display: none; }
+/* 検索ダイアログの閉じるボタンは、モバイルでダイアログを開いた時だけ出す（S-1） */
+.stl-search-close { display: none; }
 .toc { position: sticky; top: var(--spacing-100); margin-top: var(--spacing-150); }
 .toc-list { font-size: var(--font-size-small); }
 .toc-list ul { list-style: none; margin: 0; padding-left: var(--spacing-100); }
@@ -56,6 +65,10 @@
     transition: transform 0.2s ease;
   }
   .sidebar-left.open { transform: none; box-shadow: 0 0 16px 0 rgba(0, 0, 0, 0.06); }
+  .stl-menu-mask.open {
+    display: block; position: fixed; inset: 0; z-index: 140;
+    background: rgba(0, 0, 0, 0.5);
+  }
   .sidebar-left .toc { display: none; } /* 目次はタイトルバーのドロップダウン側だけに出す */
   .toc-dropdown { display: block; }
   .layout { padding: var(--spacing-75); }
@@ -69,12 +82,56 @@
 @media (max-width: 639px) { /* --min-width-breakpoint-tablet: 640px の手前 */
   .stl-search-toggle { display: inline-flex; }
   .site-search { display: none; }
+  /* 検索は画面全体のダイアログ（S-1）。上に閉じるボタンと入力欄、下に候補 */
   .site-search.open {
-    display: flex; position: absolute; top: 100%; left: 0; right: 0; z-index: 120;
+    display: flex; position: fixed; inset: 0; z-index: 200;
     max-width: none; background: var(--background-color-base);
-    border-bottom: 1px solid var(--border-color-muted); padding: var(--spacing-50) var(--spacing-100);
+    flex-wrap: wrap; align-content: flex-start; align-items: center;
+    padding: var(--spacing-50) var(--spacing-100);
   }
-  .site-header { position: relative; }
+  .site-search.open .stl-search-close {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: var(--min-size-interactive-touch); height: var(--min-size-interactive-touch);
+    background: transparent; border: 1px solid transparent; border-radius: var(--border-radius-base);
+    padding: 0; cursor: pointer; color: var(--color-base);
+  }
+  .site-search.open .search-suggestions {
+    position: static; flex-basis: 100%; border: none; border-radius: 0; box-shadow: none;
+    padding: 0; margin-top: var(--spacing-50);
+  }
+  body.stl-search-open { overflow: hidden; }
   .site-search .stl-input { font-size: var(--font-size-medium); } /* iOS の拡大防止に 16px */
   .layout { flex-direction: column; padding: var(--spacing-75); }
+  /* ヘッダーのログインはドロワーの中へ（M-HDR-1 / M-MENU-1） */
+  .header-login { display: none; }
+  .sidebar-left ul.stl-menu-login {
+    display: block; border-top: 1px solid var(--border-color-muted);
+    margin-top: var(--spacing-75); padding-top: var(--spacing-50);
+  }
+  /* 目次は出さない（M-TOC-1） */
+  .toc-dropdown { display: none; }
+  /* 文字のタブ列は出さず、ページ操作の行にする（M-PA-1） */
+  .page-tabs { display: none; }
+  .page-actions-menu {
+    display: block; border-top: 1px solid var(--border-color-subtle);
+    margin-bottom: var(--spacing-75);
+  }
+  .page-actions-menu__list {
+    display: flex; justify-content: flex-end; align-items: center; height: 3em;
+    list-style: none; margin: 0; padding: 0;
+  }
+  .page-actions-edit {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: var(--min-size-interactive-touch); min-height: var(--min-size-interactive-touch);
+    color: var(--color-base);
+  }
+  .page-actions-edit:hover { text-decoration: none; }
+  /* 最終更新バー（行全体が履歴へのリンク。M-LM-1） */
+  .last-modified-bar {
+    display: block; border-bottom: 1px solid var(--border-color-muted);
+    padding: var(--spacing-75) 0; margin-top: var(--spacing-100);
+    font-size: var(--font-size-small); line-height: var(--line-height-small); color: var(--color-subtle);
+  }
+  .last-modified-bar:hover { text-decoration: none; }
+  .site-footer .footer-lastmod { display: none; }
 }

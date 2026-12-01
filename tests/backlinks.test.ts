@@ -60,16 +60,23 @@ afterAll(() => {
 
 const read = (rel: string) => fs.readFileSync(path.join(dist, rel), 'utf-8');
 const countItems = (html: string) => (html.match(/\/linker-\d+\//g) ?? []).length;
+/** リンク元一覧の行数（各行の「← リンク」の数） */
+const countRows = (html: string) => (html.match(/>← リンク<\/a>/g) ?? []).length;
 
 describe('参照元の全件一覧（M-2）', () => {
   it('上限を超えたページだけ生成され、上限ごとにページ分けされる', () => {
     const p1 = read('hub/backlinks/index.html');
-    expect(p1).toContain('このページを関連に持つページ（201件）');
-    expect(countItems(p1)).toBe(200);
-    expect(p1).toContain('1 / 2');
+    expect(p1).toContain('200件の項目を表示中');
+    expect(countRows(p1)).toBe(200);
+    expect(p1).toContain('#/edit/project/linker-0');
+    expect(p1).toContain('(前の 200 件 |');
+    expect(p1).toContain('次の 200 件');
+    expect(p1).not.toContain('1 / 2');
     const p2 = read('hub/backlinks/2/index.html');
-    expect(countItems(p2)).toBe(1);
-    expect(p2).toContain('2 / 2');
+    expect(countRows(p2)).toBe(1);
+    expect(p2).toContain('1件の項目を表示中');
+    expect(p2).toContain('前の 200 件');
+    expect(p2).not.toContain('2 / 2');
   });
 
   it('上限以下のページには全件一覧が生成されない', () => {

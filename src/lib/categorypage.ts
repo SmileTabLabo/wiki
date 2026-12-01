@@ -1,6 +1,5 @@
 import { getGraph, isCategoryPage } from './graph';
 import { pageUrl, allMembersUrl } from './url.js';
-import { collectionLabel } from './collections.js';
 // @ts-ignore JS モジュール
 import { cleanText } from './slug.js';
 import { sysAttr } from './sysmark';
@@ -25,23 +24,39 @@ function memberListHtml(pages: PageEntry[]): string {
   return `<ul>${pages.map((p) => `<li><a href="${pageUrl(p.slug)}">${esc(pageNameOf(p))}</a></li>`).join('')}</ul>`;
 }
 
-/** 直接の所属ページを種別ごとにまとめた HTML（先頭ページ分） */
+/**
+ * 名前順の一覧を、先頭の文字ごとの h3 で区切った HTML（CategoryViewer の
+ * getCategoryItems 相当）。入力は名前順にソート済みである前提で、
+ * 並びはそのまま維持する。
+ */
+export function letterGroupedListHtml(pages: PageEntry[]): string {
+  let html = '';
+  let letter: string | null = null;
+  let group: PageEntry[] = [];
+  const flush = () => {
+    if (letter !== null && group.length) html += `<h3>${esc(letter)}</h3>${memberListHtml(group)}`;
+    group = [];
+  };
+  for (const p of pages) {
+    const first = [...pageNameOf(p)][0] ?? '';
+    if (first !== letter) {
+      flush();
+      letter = first;
+    }
+    group.push(p);
+  }
+  flush();
+  return html;
+}
+
+/** 直接の所属ページを先頭の文字ごとにまとめた HTML（先頭ページ分） */
 export function directMembersHtml(category: PageEntry, limit = MEMBERS_PER_PAGE): { html: string; total: number; pages: number } {
   const g = getGraph();
   const members = sortByName(g.directMembers.get(category.slug) ?? []);
   const total = members.length;
   const pages = Math.max(1, Math.ceil(total / MEMBERS_PER_PAGE));
   const slice = members.slice(0, limit);
-  const byCollection = new Map<string, PageEntry[]>();
-  for (const p of slice) {
-    const arr = byCollection.get(p.collection) ?? [];
-    arr.push(p);
-    byCollection.set(p.collection, arr);
-  }
-  let html = '';
-  for (const [col, ps] of [...byCollection.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    html += `<h3>${esc(collectionLabel(col))}</h3>${memberListHtml(ps)}`;
-  }
+  let html = letterGroupedListHtml(slice);
   if (total === 0) html = '<p>所属ページはありません。</p>';
   return { html, total, pages };
 }
@@ -49,7 +64,7 @@ export function directMembersHtml(category: PageEntry, limit = MEMBERS_PER_PAGE)
 /** ページ分けした所属ページ一覧（n ページ目、1始まり） */
 export function membersPageHtml(members: PageEntry[], n: number): string {
   const slice = members.slice((n - 1) * MEMBERS_PER_PAGE, n * MEMBERS_PER_PAGE);
-  return memberListHtml(slice);
+  return letterGroupedListHtml(slice);
 }
 
 /** 下位カテゴリのページ一覧（名前順） */
@@ -65,18 +80,16 @@ export function childCategoryPages(category: PageEntry): PageEntry[] {
 export function childCategoriesHtml(category: PageEntry): string {
   const children = childCategoryPages(category);
   if (!children.length) return '<p>子カテゴリはありません。</p>';
-  return memberListHtml(children);
+  return letterGroupedListHtml(children);
 }
 
 /** 下位カテゴリの件数の文言（CategoryViewer の category-subcat-count 相当） */
 export function subcatCountText(total: number, shown: number): string {
-  if (shown >= total) return 'このカテゴリには以下の下位カテゴリのみが含まれています。';
-  return `このカテゴリには ${total} 個の下位カテゴリが含まれており、そのうち以下の ${shown} 個を表示しています。`;
+  return `このカテゴリには下位カテゴリ ${total} 件が含まれており、そのうち以下の ${shown} 件を表示しています。`;
 }
 
 /** 所属ページの件数の文言（CategoryViewer の category-article-count 相当） */
 export function memberCountText(total: number, shown: number): string {
-  if (shown >= total) return 'このカテゴリには以下のページのみが含まれています。';
   return `このカテゴリには ${total} ページが含まれており、そのうち以下の ${shown} ページを表示しています。`;
 }
 
@@ -122,7 +135,7 @@ export function categoryGeneratedHtml(category: PageEntry): { html: string; tota
   let inner = '';
   if (children.length) {
     inner += `<div id="mw-subcategories"${sysAttr}><h2${sysAttr}>下位カテゴリ</h2>` +
-      `<p>${subcatCountText(children.length, children.length)}</p>${memberListHtml(children)}</div>`;
+      `<p>${subcatCountText(children.length, children.length)}</p>${letterGroupedListHtml(children)}</div>`;
   }
   if (direct.total > 0) {
     const allLink = `<p><a href="${allMembersUrl(category.slug)}">配下の全ページ（${g.allMembers(category.slug).length}件）</a></p>`;
@@ -137,7 +150,7 @@ export function categoryGeneratedHtml(category: PageEntry): { html: string; tota
       afterHtml: allLink,
     });
   }
-  if (!inner) inner = '<p>現在このカテゴリには、ページまたはメディアがありません。</p>';
+  if (!inner) inner = '<p>このカテゴリにはページもメディアも含まれていません。</p>';
   return { html: `<div class="mw-category-generated"${sysAttr}>${inner}</div>`, total: direct.total, pages: direct.pages };
 }
 

@@ -86,10 +86,12 @@ export function renderMarkdown(
         }
         const notice = token.llmNotice ? LLM_NOTICE_HTML : '';
         // 節の編集リンクは MediaWiki と同じ形にする（C-6）: 見出し要素の外（直後）に置き、
-        // 括弧は mw-editsection-bracket に分けて、リンク文字列は「編集」だけにする
+        // 括弧は mw-editsection-bracket に分けて、リンク文字列は「編集」だけにする。
+        // モバイル（Minerva）ではアイコンだけのボタンになるため、Codex の edit アイコンを
+        // mw-editsection-icon に入れておく（表示の出し分けは content.css 側、M-SEC-4）
         const editLink =
           opts.sectionEditBase && token.depth >= 2 && token.depth <= 6
-            ? `<span class="mw-editsection"${sysAttr}><span class="mw-editsection-bracket"${sysAttr}>[</span><a href="${esc(opts.sectionEditBase)}?section=${encodeURIComponent(id)}" title="節を編集: ${esc(stripTags(inline))}"${sysAttr}>編集</a><span class="mw-editsection-bracket"${sysAttr}>]</span></span>`
+            ? `<span class="mw-editsection"${sysAttr}><span class="mw-editsection-bracket"${sysAttr}>[</span><a href="${esc(opts.sectionEditBase)}?section=${encodeURIComponent(id)}" title="節を編集: ${esc(stripTags(inline))}"${sysAttr}><span class="mw-editsection-icon"${sysAttr}>${iconSvg('edit')}</span><span class="mw-editsection-label"${sysAttr}>編集</span></a><span class="mw-editsection-bracket"${sysAttr}>]</span></span>`
             : '';
         const headingHtml = `<h${token.depth} id="${esc(id)}"${sysAttr}>${inline}</h${token.depth}>${editLink}`;
         // H1 はレイアウト側の見出しなので包まない。本文の H2〜H6 を mw-heading で包む

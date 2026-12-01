@@ -1,5 +1,5 @@
 import { loadPages, reverseLinks, REVERSE_DIRECT_LIMIT, type PageEntry } from './content';
-import { pageUrl, backlinksUrl } from './url.js';
+import { pageUrl, backlinksUrl, editUrl } from './url.js';
 // @ts-ignore JS モジュール
 import { cleanText } from './slug.js';
 import { esc } from './md/context';
@@ -24,11 +24,13 @@ export interface BacklinkPageProps {
 
 function navHtml(slug: string, current: number, pages: number): string {
   if (pages <= 1) return '';
-  const parts: string[] = [];
-  if (current > 1) parts.push(`<a href="${backlinksUrl(slug, current - 1)}">前へ</a>`);
-  parts.push(`<span>${current} / ${pages}</span>`);
-  if (current < pages) parts.push(`<a href="${backlinksUrl(slug, current + 1)}">次へ</a>`);
-  return `<nav class="pagination"${sysAttr}>${parts.join(' ')}</nav>`;
+  const prev = current > 1
+    ? `<a href="${backlinksUrl(slug, current - 1)}">前の ${BACKLINKS_PER_PAGE} 件</a>`
+    : `前の ${BACKLINKS_PER_PAGE} 件`;
+  const next = current < pages
+    ? `<a href="${backlinksUrl(slug, current + 1)}">次の ${BACKLINKS_PER_PAGE} 件</a>`
+    : `次の ${BACKLINKS_PER_PAGE} 件`;
+  return `<nav class="pagination"${sysAttr}>(${prev} | ${next})</nav>`;
 }
 
 function linksFor(slug: string, current: number, pages: number): { rel: string; href: string }[] {
@@ -47,9 +49,13 @@ export function backlinkPageProps(page: PageEntry, nth: number): BacklinkPagePro
   if (nth > pages) return null;
   const direct = rev.direct.slice((nth - 1) * BACKLINKS_PER_PAGE, nth * BACKLINKS_PER_PAGE);
   const directItems = direct
-    .map((p) => `<li><a href="${pageUrl(p.slug)}">${esc(cleanText(String(p.data.name ?? p.slug)))}</a></li>`)
+    .map(
+      (p) =>
+        `<li><a href="${pageUrl(p.slug)}">${esc(cleanText(String(p.data.name ?? p.slug)))}</a> ` +
+        `(<a href="${backlinksUrl(p.slug)}">← リンク</a> | <a href="${editUrl(p.collection, p.slug)}">編集</a>)</li>`,
+    )
     .join('');
-  let assembled = `<h2>このページを関連に持つページ（${rev.directTotal}件）</h2><ul>${directItems}</ul>`;
+  let assembled = `<p>${direct.length}件の項目を表示中</p><ul>${directItems}</ul>`;
   if (nth === 1 && rev.indirect.length) {
     const indirectItems = rev.indirect
       .map(

@@ -271,5 +271,10 @@ if (input && list) {
   document.addEventListener('click', (e) => {
     if (!list.contains(e.target as Node) && e.target !== input) hide();
   });
+
+  // モバイルの検索ダイアログが閉じたら（ハッシュが #/search でなくなったら）候補も閉じる
+  window.addEventListener('hashchange', () => {
+    if (location.hash !== '#/search') hide();
+  });
 }
 }

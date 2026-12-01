@@ -6,6 +6,7 @@ import '../styles/layout.css';
 import '../styles/content.css';
 import { siteConfig } from '../../site.config.mjs';
 import { pageUrl, recentUrl, searchPageUrl, editUrl, historyUrl, assetUrl } from '../lib/url.js';
+import { iconSvg } from '../lib/icons';
 
 interface Props {
   title: string;
@@ -78,6 +79,9 @@ const hasToc = toc.length > 0;
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 1a7 7 0 015.605 11.191l5.102 5.102-1.414 1.414-5.102-5.102A7 7 0 118 1m0 2a5 5 0 100 10A5 5 0 008 3" fill="currentColor"/></svg>
         </button>
         <form class="site-search" id="site-search-form" role="search" action={searchPageUrl()} method="get">
+          <button class="stl-search-close" id="stl-search-close" type="button" aria-label="検索を閉じる">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.707 4.707 11.414 10l5.293 5.293-1.414 1.414L10 11.414l-5.293 5.293-1.414-1.414L8.586 10 3.293 4.707l1.414-1.414L10 8.586l5.293-5.293z" fill="currentColor"/></svg>
+          </button>
           <input class="stl-input" id="site-search-input" name="q" type="search" placeholder="SmileTabLabo Wiki内を検索" autocomplete="off" aria-label="検索" role="combobox" aria-expanded="false" aria-controls="search-suggestions" aria-autocomplete="list" />
           <button class="stl-button" type="submit">検索</button>
           <ul class="search-suggestions" id="search-suggestions" role="listbox" aria-label="検索候補"></ul>
@@ -87,6 +91,8 @@ const hasToc = toc.length > 0;
         </nav>
       </div>
     </header>
+
+    <div class="stl-menu-mask" id="stl-menu-mask"></div>
 
     <div class="layout">
       <aside class="sidebar-left" id="stl-main-menu">
@@ -98,24 +104,27 @@ const hasToc = toc.length > 0;
             <li><a href={pageUrl('category')}>カテゴリ一覧</a></li>
             <li><a href={pageUrl('project')}>配布物一覧</a></li>
           </ul>
+          <ul class="stl-menu-login">
+            <li><a href={editorAdminUrl}>ログイン</a></li>
+          </ul>
         </nav>
         {hasToc && (
           <nav class="toc" aria-label="目次">
             <h3>目次</h3>
             <ul class="toc-list">
               <li class="toc-top"><a href="#">ページ先頭</a></li>
-              {tocTree.map((node) => (
+              {tocTree.map((node, i) => (
                 <li class={node.children.length > 0 ? `toc-has-children${tocStartCollapsed ? ' toc-collapsed' : ''}` : undefined}>
                   {node.children.length > 0 && (
                     <button class="toc-toggle" type="button" aria-expanded={tocStartCollapsed ? 'false' : 'true'} aria-label={`${node.text}サブセクションを切り替えます`}>
                       <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="m16.707 8.017-6 5.983H9.293l-6-5.983 1.414-1.414L10 11.896l5.293-5.293z" fill="currentColor"/></svg>
                     </button>
                   )}
-                  <a href={`#${node.id}`}>{node.text}</a>
+                  <a href={`#${node.id}`}><span class="vector-toc-numb">{i + 1}</span> {node.text}</a>
                   {node.children.length > 0 && (
                     <ul>
-                      {node.children.map((child) => (
-                        <li><a href={`#${child.id}`}>{child.text}</a></li>
+                      {node.children.map((child, j) => (
+                        <li><a href={`#${child.id}`}><span class="vector-toc-numb">{i + 1}.{j + 1}</span> {child.text}</a></li>
                       ))}
                     </ul>
                   )}
@@ -135,18 +144,18 @@ const hasToc = toc.length > 0;
                 <h3>目次</h3>
                 <ul class="toc-list">
                   <li class="toc-top"><a href="#">ページ先頭</a></li>
-                  {tocTree.map((node) => (
+                  {tocTree.map((node, i) => (
                     <li class={node.children.length > 0 ? `toc-has-children${tocStartCollapsed ? ' toc-collapsed' : ''}` : undefined}>
                       {node.children.length > 0 && (
                         <button class="toc-toggle" type="button" aria-expanded={tocStartCollapsed ? 'false' : 'true'} aria-label={`${node.text}サブセクションを切り替えます`}>
                           <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="m16.707 8.017-6 5.983H9.293l-6-5.983 1.414-1.414L10 11.896l5.293-5.293z" fill="currentColor"/></svg>
                         </button>
                       )}
-                      <a href={`#${node.id}`}>{node.text}</a>
+                      <a href={`#${node.id}`}><span class="vector-toc-numb">{i + 1}</span> {node.text}</a>
                       {node.children.length > 0 && (
                         <ul>
-                          {node.children.map((child) => (
-                            <li><a href={`#${child.id}`}>{child.text}</a></li>
+                          {node.children.map((child, j) => (
+                            <li><a href={`#${child.id}`}><span class="vector-toc-numb">{i + 1}.{j + 1}</span> {child.text}</a></li>
                           ))}
                         </ul>
                       )}
@@ -192,6 +201,13 @@ const hasToc = toc.length > 0;
             </nav>
           </div>
         )}
+        {tabs === 'article' && (
+          <div class="page-actions-menu">
+            <ul class="page-actions-menu__list">
+              <li><a class="page-actions-edit" href={editUrl(collection ?? 'page', slug!)} aria-label="編集" title="編集"><span set:html={iconSvg('edit', 20)} /></a></li>
+            </ul>
+          </div>
+        )}
         <div id="bodyContent">
           <article class="article">
             <slot />
@@ -204,12 +220,14 @@ const hasToc = toc.length > 0;
             </div>
           )}
         </div>
+        {updated && isArticle && (
+          <a class="last-modified-bar" href={historyUrl(contentPath)}>最終更新: {updated}</a>
+        )}
       </main>
     </div>
 
     <footer class="site-footer">
-      {updated && <div>最終更新: {updated}</div>}
-      <div>SmileTabLabo Wiki</div>
+      {updated && <div class="footer-lastmod">このページの最終更新日時は {updated} です。</div>}
     </footer>
 
     <script src="../scripts/layout.ts"></script>
