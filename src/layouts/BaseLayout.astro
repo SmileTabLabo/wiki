@@ -20,8 +20,10 @@ interface Props {
   links?: { rel: string; href: string }[];
   tabs?: 'article' | 'mainpage' | 'missing' | 'none';
   namespaceLabel?: string;
+  /** 特別ページ（最近の更新・検索・一覧・リンク元など）。H1 を特別ページの扱いにする */
+  special?: boolean;
 }
-const { title, heading = title, slug, collection, toc = [], categories = [], updated = '', revisionUrl = '', links = [], tabs: tabsProp, namespaceLabel = 'ページ' } = Astro.props;
+const { title, heading = title, slug, collection, toc = [], categories = [], updated = '', revisionUrl = '', links = [], tabs: tabsProp, namespaceLabel = 'ページ', special = false } = Astro.props;
 const tabs = tabsProp ?? (slug ? 'article' : 'none');
 const isArticle = !!slug;
 const base = siteConfig.SITE_BASE;
@@ -73,30 +75,8 @@ const hasToc = toc.length > 0;
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16v2H2zM2 9h16v2H2zM2 14h16v2H2z" fill="currentColor"/></svg>
         </button>
         <a class="site-logo" href={base}><img class="site-logo-img" src={assetUrl('logo.png')} alt="" width="32" height="32" /><span>SmileTabLabo Wiki</span></a>
-      </div>
-      <div class="header-end">
-        <button class="stl-search-toggle" id="stl-search-toggle" type="button" aria-expanded="false" aria-controls="site-search-form" aria-label="検索を開く">
-          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 1a7 7 0 015.605 11.191l5.102 5.102-1.414 1.414-5.102-5.102A7 7 0 118 1m0 2a5 5 0 100 10A5 5 0 008 3" fill="currentColor"/></svg>
-        </button>
-        <form class="site-search" id="site-search-form" role="search" action={searchPageUrl()} method="get">
-          <button class="stl-search-close" id="stl-search-close" type="button" aria-label="検索を閉じる">
-            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.707 4.707 11.414 10l5.293 5.293-1.414 1.414L10 11.414l-5.293 5.293-1.414-1.414L8.586 10 3.293 4.707l1.414-1.414L10 8.586l5.293-5.293z" fill="currentColor"/></svg>
-          </button>
-          <input class="stl-input" id="site-search-input" name="q" type="search" placeholder="SmileTabLabo Wiki内を検索" autocomplete="off" aria-label="検索" role="combobox" aria-expanded="false" aria-controls="search-suggestions" aria-autocomplete="list" />
-          <button class="stl-button" type="submit">検索</button>
-          <ul class="search-suggestions" id="search-suggestions" role="listbox" aria-label="検索候補"></ul>
-        </form>
-        <nav class="header-login">
-          <a href={editorAdminUrl}>ログイン</a>
-        </nav>
-      </div>
-    </header>
-
-    <div class="stl-menu-mask" id="stl-menu-mask"></div>
-
-    <div class="layout">
-      <aside class="sidebar-left" id="stl-main-menu">
-        <nav aria-label="メインメニュー">
+        {/* メインメニュー: デスクトップは ☰ の下のドロップダウン、1119px 以下はドロワー（D-1b） */}
+        <nav class="stl-main-menu" id="stl-main-menu" aria-label="メインメニュー">
           <h3>メインメニュー</h3>
           <ul>
             <li><a href={base}>メインページ</a></li>
@@ -108,23 +88,54 @@ const hasToc = toc.length > 0;
             <li><a href={editorAdminUrl}>ログイン</a></li>
           </ul>
         </nav>
-        {hasToc && (
+      </div>
+      <div class="header-end">
+        <button class="stl-search-toggle" id="stl-search-toggle" type="button" aria-expanded="false" aria-controls="site-search-form" aria-label="検索を開く">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 1a7 7 0 015.605 11.191l5.102 5.102-1.414 1.414-5.102-5.102A7 7 0 118 1m0 2a5 5 0 100 10A5 5 0 008 3" fill="currentColor"/></svg>
+        </button>
+        <form class="site-search" id="site-search-form" role="search" action={searchPageUrl()} method="get">
+          <button class="stl-search-close" id="stl-search-close" type="button" aria-label="検索を閉じる">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.707 4.707 11.414 10l5.293 5.293-1.414 1.414L10 11.414l-5.293 5.293-1.414-1.414L8.586 10 3.293 4.707l1.414-1.414L10 8.586l5.293-5.293z" fill="currentColor"/></svg>
+          </button>
+          <span class="site-search-icon" set:html={iconSvg('search', 20)} />
+          <input class="stl-input" id="site-search-input" name="q" type="search" placeholder="SmileTabLabo Wiki内を検索" autocomplete="off" aria-label="検索" role="combobox" aria-expanded="false" aria-controls="search-suggestions" aria-autocomplete="list" />
+          <button class="stl-button" type="submit">検索</button>
+          <ul class="search-suggestions" id="search-suggestions" role="listbox" aria-label="検索候補"></ul>
+        </form>
+        <nav class="header-login">
+          <a href={editorAdminUrl}>ログイン</a>
+        </nav>
+        {/* 利用者メニュー（モバイルのヘッダー右端だけ。M-1c） */}
+        <details class="stl-user-menu">
+          <summary aria-label="利用者のナビゲーション"><span set:html={iconSvg('userAvatar', 20)} /><span class="stl-user-menu-caret" set:html={iconSvg('expand', 12)} /></summary>
+          <ul class="stl-user-menu-list">
+            <li><a href={editorAdminUrl}>ログイン</a></li>
+          </ul>
+        </details>
+      </div>
+    </header>
+
+    <div class="stl-menu-mask" id="stl-menu-mask"></div>
+
+    <div class="layout">
+      {hasToc && (
+      <aside class="sidebar-left">
           <nav class="toc" aria-label="目次">
             <h3>目次</h3>
             <ul class="toc-list">
               <li class="toc-top"><a href="#">ページ先頭</a></li>
-              {tocTree.map((node, i) => (
+              {tocTree.map((node) => (
                 <li class={node.children.length > 0 ? `toc-has-children${tocStartCollapsed ? ' toc-collapsed' : ''}` : undefined}>
                   {node.children.length > 0 && (
                     <button class="toc-toggle" type="button" aria-expanded={tocStartCollapsed ? 'false' : 'true'} aria-label={`${node.text}サブセクションを切り替えます`}>
                       <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="m16.707 8.017-6 5.983H9.293l-6-5.983 1.414-1.414L10 11.896l5.293-5.293z" fill="currentColor"/></svg>
                     </button>
                   )}
-                  <a href={`#${node.id}`}><span class="vector-toc-numb">{i + 1}</span> {node.text}</a>
+                  <a href={`#${node.id}`}>{node.text}</a>
                   {node.children.length > 0 && (
                     <ul>
-                      {node.children.map((child, j) => (
-                        <li><a href={`#${child.id}`}><span class="vector-toc-numb">{i + 1}.{j + 1}</span> {child.text}</a></li>
+                      {node.children.map((child) => (
+                        <li><a href={`#${child.id}`}>{child.text}</a></li>
                       ))}
                     </ul>
                   )}
@@ -132,8 +143,8 @@ const hasToc = toc.length > 0;
               ))}
             </ul>
           </nav>
-        )}
       </aside>
+      )}
 
       <main class="main-column" id="content">
         <header class="mw-body-header vector-page-titlebar">
@@ -144,18 +155,18 @@ const hasToc = toc.length > 0;
                 <h3>目次</h3>
                 <ul class="toc-list">
                   <li class="toc-top"><a href="#">ページ先頭</a></li>
-                  {tocTree.map((node, i) => (
+                  {tocTree.map((node) => (
                     <li class={node.children.length > 0 ? `toc-has-children${tocStartCollapsed ? ' toc-collapsed' : ''}` : undefined}>
                       {node.children.length > 0 && (
                         <button class="toc-toggle" type="button" aria-expanded={tocStartCollapsed ? 'false' : 'true'} aria-label={`${node.text}サブセクションを切り替えます`}>
                           <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="m16.707 8.017-6 5.983H9.293l-6-5.983 1.414-1.414L10 11.896l5.293-5.293z" fill="currentColor"/></svg>
                         </button>
                       )}
-                      <a href={`#${node.id}`}><span class="vector-toc-numb">{i + 1}</span> {node.text}</a>
+                      <a href={`#${node.id}`}>{node.text}</a>
                       {node.children.length > 0 && (
                         <ul>
-                          {node.children.map((child, j) => (
-                            <li><a href={`#${child.id}`}><span class="vector-toc-numb">{i + 1}.{j + 1}</span> {child.text}</a></li>
+                          {node.children.map((child) => (
+                            <li><a href={`#${child.id}`}>{child.text}</a></li>
                           ))}
                         </ul>
                       )}
@@ -165,7 +176,7 @@ const hasToc = toc.length > 0;
               </nav>
             </details>
           )}
-          <h1 id="firstHeading">{heading}</h1>
+          <h1 id="firstHeading" class={special ? 'stl-special-heading' : undefined}>{heading}</h1>
         </header>
         {tabs !== 'none' && (
           <div class="page-tabs">
@@ -181,15 +192,14 @@ const hasToc = toc.length > 0;
                 {tabs === 'article' && (
                   <li><a href={pageUrl(slug!)} aria-current="page">閲覧</a></li>
                   <li><a href={editUrl(collection ?? 'page', slug!)} title="このページを編集">編集</a></li>
-                  <li><a href={historyUrl(contentPath)} title="このページの過去の版">履歴表示</a></li>
+                  <li><a href={historyUrl(contentPath)} title="このページの過去の版">履歴を表示</a></li>
                   <li>
                     <details class="stl-tools">
-                      <summary>ツール</summary>
+                      <summary aria-label="ツール"><span set:html={iconSvg('verticalEllipsis', 20)} /></summary>
                       <div class="stl-tools-menu">
                         <div class="stl-tools-group">全般</div>
                         <ul>
                           <li><a href={revisionUrl || pageUrl(slug!)}>この版への固定リンク</a></li>
-                          <li><a href={historyUrl(contentPath)}>ページ情報</a></li>
                         </ul>
                       </div>
                     </details>
@@ -227,6 +237,8 @@ const hasToc = toc.length > 0;
     </div>
 
     <footer class="site-footer">
+      {/* モバイルのフッター先頭のワードマーク（M-5a） */}
+      <div class="footer-wordmark">SmileTabLabo Wiki</div>
       {updated && <div class="footer-lastmod">このページの最終更新日時は {updated} です。</div>}
     </footer>
 

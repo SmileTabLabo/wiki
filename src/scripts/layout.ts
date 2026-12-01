@@ -25,8 +25,14 @@ function initMenuDrawer() {
       toggle.focus();
     }
   });
+  // デスクトップのドロップダウンは外側のクリックで閉じる（D-1b。幕は出さない）
+  document.addEventListener('click', (e) => {
+    if (!desktop.matches || !menu.classList.contains('open')) return;
+    const t = e.target as HTMLElement;
+    if (!menu.contains(t) && !toggle.contains(t)) setOpen(false);
+  });
   menu.addEventListener('click', (e) => {
-    if (!desktop.matches && (e.target as HTMLElement).closest('a')) setOpen(false);
+    if ((e.target as HTMLElement).closest('a')) setOpen(false);
   });
   desktop.addEventListener('change', () => setOpen(false));
 }

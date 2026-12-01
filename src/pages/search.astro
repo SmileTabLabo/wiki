@@ -1,9 +1,11 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { iconSvg } from '../lib/icons';
 ---
-<BaseLayout title="検索結果" heading="検索結果">
+<BaseLayout title="検索" heading="検索" special>
   <form id="fulltext-form" class="search-form" role="search">
     <label class="stl-visually-hidden" for="fulltext-input">検索語</label>
+    <span class="site-search-icon" set:html={iconSvg('search', 20)} />
     <input class="stl-input" id="fulltext-input" type="search" name="q" placeholder="検索語" />
     <button class="stl-button stl-button--progressive" type="submit">検索</button>
   </form>

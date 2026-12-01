@@ -25,16 +25,19 @@ function memberListHtml(pages: PageEntry[]): string {
 }
 
 /**
- * 名前順の一覧を、先頭の文字ごとの h3 で区切った HTML（CategoryViewer の
+ * 名前順の一覧を、先頭の文字ごとの群で区切った HTML（CategoryViewer の
  * getCategoryItems 相当）。入力は名前順にソート済みである前提で、
- * 並びはそのまま維持する。
+ * 並びはそのまま維持する。全体を .mw-category で包み、項目が6件を
+ * 超えると段組み（mw-category-columns）にする（C3-3）。
  */
 export function letterGroupedListHtml(pages: PageEntry[]): string {
-  let html = '';
+  let groups = '';
   let letter: string | null = null;
   let group: PageEntry[] = [];
   const flush = () => {
-    if (letter !== null && group.length) html += `<h3>${esc(letter)}</h3>${memberListHtml(group)}`;
+    if (letter !== null && group.length) {
+      groups += `<div class="mw-category-group"${sysAttr}><h3>${esc(letter)}</h3>${memberListHtml(group)}</div>`;
+    }
     group = [];
   };
   for (const p of pages) {
@@ -46,7 +49,9 @@ export function letterGroupedListHtml(pages: PageEntry[]): string {
     group.push(p);
   }
   flush();
-  return html;
+  if (!groups) return '';
+  const cls = pages.length > 6 ? 'mw-category mw-category-columns' : 'mw-category';
+  return `<div class="${cls}"${sysAttr}>${groups}</div>`;
 }
 
 /** 直接の所属ページを先頭の文字ごとにまとめた HTML（先頭ページ分） */
@@ -154,7 +159,7 @@ export function categoryGeneratedHtml(category: PageEntry): { html: string; tota
   return { html: `<div class="mw-category-generated"${sysAttr}>${inner}</div>`, total: direct.total, pages: direct.pages };
 }
 
-/** ページ分けナビゲーション */
+/** ページ分けナビゲーション（CategoryViewer の「(前のページ) (次のページ)」の形。5.9） */
 export function paginationNavHtml(opts: {
   slug: string;
   current: number;
@@ -164,11 +169,9 @@ export function paginationNavHtml(opts: {
   if (opts.pages <= 1) return '';
   const url = (n: number) =>
     opts.kind === 'direct' ? pageUrl(opts.slug, { page: n }) : allMembersUrl(opts.slug, n);
-  const parts: string[] = [];
-  if (opts.current > 1) parts.push(`<a href="${url(opts.current - 1)}">前へ</a>`);
-  parts.push(`<span aria-current="page">${opts.current} / ${opts.pages}</span>`);
-  if (opts.current < opts.pages) parts.push(`<a href="${url(opts.current + 1)}">次へ</a>`);
-  return `<nav class="stl-pagination" aria-label="ページ送り"${sysAttr}>${parts.join(' ')}</nav>`;
+  const prev = opts.current > 1 ? `<a href="${url(opts.current - 1)}">前のページ</a>` : '前のページ';
+  const next = opts.current < opts.pages ? `<a href="${url(opts.current + 1)}">次のページ</a>` : '次のページ';
+  return `<nav class="stl-pagination" aria-label="ページ送り"${sysAttr}>(${prev}) (${next})</nav>`;
 }
 
 export function headLinksFor(opts: {

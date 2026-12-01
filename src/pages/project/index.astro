@@ -5,6 +5,6 @@ import { projectListProps } from '../../lib/projectlist';
 const props = projectListProps(1);
 ---
 
-<BaseLayout title="配布物一覧" heading="配布物一覧" links={props?.links ?? []}>
+<BaseLayout title="配布物一覧" heading="配布物一覧" special links={props?.links ?? []}>
   {props && <Fragment set:html={props.assembled} />}
 </BaseLayout>

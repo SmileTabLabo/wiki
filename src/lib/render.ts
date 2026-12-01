@@ -124,7 +124,7 @@ export function renderMarkdown(
       .map((id) => {
         const def = ctx.footnoteDefs.get(id) ?? '';
         const defHtml = marked.parseInline(def) as string;
-        return `<li id="fn-${esc(id)}"${sysAttr}>${defHtml} <a href="#fnref-${esc(id)}" class="footnote-back" aria-label="本文の参照箇所へ戻る"${sysAttr}>↑</a></li>`;
+        return `<li id="fn-${esc(id)}"${sysAttr}><b><a href="#fnref-${esc(id)}" class="footnote-back" aria-label="元の位置に戻る"${sysAttr}>^</a></b> ${defHtml}</li>`;
       })
       .join('');
     const fnId = ctx.claimHeadingId('脚注');

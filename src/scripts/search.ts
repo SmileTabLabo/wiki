@@ -5,7 +5,6 @@
 // DOM は createElement と textContent だけで組み立てる。
 import { tokenize } from '../lib/tokenize.js';
 import { fnv1a, shardOf, scoreResults, scoreResultsOr, capTerms } from '../lib/search-core.js';
-import { collectionLabel } from '../lib/collections.js';
 
 const origin = document.querySelector('meta[name="stl-search-origin"]')?.getAttribute('content') ?? '';
 const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttribute('content') ?? '/';
@@ -17,7 +16,34 @@ const info = document.getElementById('search-info');
 const pagerTop = document.getElementById('search-pager-top');
 const pagerBottom = document.getElementById('search-pager-bottom');
 const LIMIT_CHOICES = [20, 50, 100, 250, 500];
-type DocEntry = [string, string, string?];
+/** d/ の1件: [名前, 抜粋, 種別, バイト数, 最終更新ISO]（形式は docs/read-model.md） */
+type DocEntry = [string, string, string?, number?, string?];
+
+const sizeFmt = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} バイト`;
+  if (bytes < 1024 * 1024) return `${Math.round((bytes / 1024) * 10) / 10} キロバイト`;
+  return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} メガバイト`;
+};
+
+const dateTimeFmt = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+/** ISO日時 → 「2026年8月18日 (火) 11:43」 */
+function searchDateText(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const parts = dateTimeFmt.formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return `${get('year')}年${get('month')}月${get('day')}日 (${get('weekday')}) ${get('hour')}:${get('minute')}`;
+}
 
 interface Manifest {
   hash: string;
@@ -215,7 +241,12 @@ async function runSearch(q: string) {
   if (info) info.replaceChildren();
   pagerTop?.replaceChildren();
   pagerBottom?.replaceChildren();
-  if (q) document.title = `「${q}」の検索結果 - SmileTabLabo Wiki`;
+  if (q) {
+    document.title = `「${q}」の検索結果 - SmileTabLabo Wiki`;
+    // 検索語がある間は H1 も「検索結果」にする（S3-7）
+    const h1 = document.getElementById('firstHeading');
+    if (h1) h1.textContent = '検索結果';
+  }
   status.textContent = '検索中…';
   const allTokens = [...new Set(tokenize(q))];
   if (!allTokens.length) {
@@ -322,10 +353,17 @@ async function runSearch(q: string) {
       for (const node of excerptNodes(doc[1], usedTokens)) div.appendChild(node);
       li.appendChild(div);
     }
-    if (doc?.[2]) {
+    // データ行は「〈サイズ〉 – 〈日時〉」（core の FullSearchResultWidget。S3-10）
+    const metaParts: string[] = [];
+    if (typeof doc?.[3] === 'number') metaParts.push(sizeFmt(doc[3]));
+    if (doc?.[4]) {
+      const dt = searchDateText(doc[4]);
+      if (dt) metaParts.push(dt);
+    }
+    if (metaParts.length) {
       const data = document.createElement('div');
       data.className = 'mw-search-result-data';
-      data.textContent = collectionLabel(doc[2]);
+      data.textContent = metaParts.join(' – ');
       li.appendChild(data);
     }
     results.appendChild(li);

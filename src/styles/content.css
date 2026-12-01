@@ -103,15 +103,27 @@
   display: inline-block; border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
   font-size: var(--font-size-x-small); padding: 0 var(--spacing-25); color: var(--color-subtle); vertical-align: middle;
 }
-.llm-notice {
-  display: flex; gap: var(--spacing-50); align-items: flex-start;
-  border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base);
-  background: var(--background-color-notice-subtle);
-  padding: var(--spacing-75) var(--spacing-100); margin: var(--spacing-50) 0;
-  font-size: var(--font-size-small); line-height: var(--line-height-small);
-}
+/* LLM の注記は Codex の Message（.stl-message）の値に統一し、ここでは重複定義しない */
 .footnotes { font-size: var(--font-size-small); line-height: var(--line-height-small); }
 .footnotes hr { border: none; border-top: 1px solid var(--border-color-muted); }
+
+/* カテゴリの一覧（core の mediawiki.action.view.categoryPage.styles。C3-3） */
+.mw-category .mw-category-group ul { margin-top: 0; margin-bottom: 0; }
+.mw-category.mw-category-columns { column-count: 3; column-width: 24em; }
+.mw-category.mw-category-columns h3 { break-after: avoid-column; }
+.mw-category.mw-category-columns .mw-category-group li { break-inside: avoid-column; }
+.mw-category.mw-category-columns .mw-category-group li a { overflow-wrap: break-word; }
+
+/* 最近の更新の行（core の ChangesList と interface.helpers の区切り。R3-1〜R3-3） */
+.mw-changeslist-links::before { content: '('; }
+.mw-changeslist-links::after { content: ')'; }
+.mw-changeslist-links > span:not(:first-child)::before { content: ' | '; }
+.mw-changeslist-separator:empty::before { content: '. .'; }
+.mw-changeslist-separator--semicolon::before { content: '；'; }
+.newpage, .minoredit, .botedit { font-weight: bold; }
+span.comment { font-style: italic; }
+ul.special { list-style: none; padding-left: 0; }
+ul.special li { list-style-type: none; }
 
 /* 画像が無い場合の表示は小さな注記にする（大きな灰色ブロックにしない） */
 .media-missing {
@@ -175,4 +187,20 @@
   .article .mw-heading:has(> .mw-section-toggle[aria-expanded='false']) .mw-editsection {
     visibility: hidden;
   }
+
+  /* 最近の更新のモバイルの行（Minerva の mediawiki.special.changeslist。R3-5） */
+  .mw-changeslist-line {
+    font-size: 0.85em; position: relative; min-height: 80px; width: 100%;
+    margin: 0 !important; padding: var(--spacing-75) 0;
+    border-bottom: 1px solid var(--border-color-muted);
+  }
+  .mw-changeslist-line-inner > * { float: left; margin-right: 0.5em; }
+  .mw-changeslist-date, .mw-tag-markers { clear: left; }
+  .mw-changeslist-line .mw-userlink { float: left; clear: both; }
+  ul.special .comment { float: left; clear: both; }
+  .mw-changeslist-title { font-weight: bold; }
+  /* 「. .」と「；」の区切りはモバイルでは出さない（撮影による） */
+  .mw-changeslist-separator, .mw-changeslist-separator--semicolon { display: none; }
+  /* float の行を閉じる */
+  .mw-changeslist-line::after { content: ''; display: block; clear: both; }
 }

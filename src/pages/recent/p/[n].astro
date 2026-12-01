@@ -12,6 +12,6 @@ const { n } = Astro.props;
 const { lines, totalPages } = recentLinesPage(n);
 const html = stripSysMarks(recentLinesHtml(lines) + recentNavHtml(n, totalPages));
 ---
-<BaseLayout title={`最近の更新（${n}ページ目）`} heading="最近の更新">
+<BaseLayout title={`最近の更新（${n}ページ目）`} heading="最近の更新" special>
   <Fragment set:html={html} />
 </BaseLayout>

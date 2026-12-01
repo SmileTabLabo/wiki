@@ -52,12 +52,13 @@
   background: var(--background-color-base);
 }
 .stl-menu-toggle {
-  display: none; align-items: center; justify-content: center;
+  display: inline-flex; align-items: center; justify-content: center;
   width: var(--min-size-interactive-pointer); height: var(--min-size-interactive-pointer);
   background: transparent; border: 1px solid transparent; border-radius: var(--border-radius-base); cursor: pointer;
 }
 .stl-menu-toggle:hover { background: var(--background-color-interactive-subtle); }
 .header-start, .header-end { display: flex; align-items: center; gap: var(--spacing-100); }
+.header-start { position: relative; }
 .header-end { flex: 1; }
 .stl-search-toggle {
   display: none; align-items: center; justify-content: center;
@@ -68,8 +69,19 @@
 .site-logo { display: flex; align-items: center; gap: var(--spacing-50); color: var(--color-base); font-weight: bold; white-space: nowrap; }
 .site-logo:hover, .site-logo:visited { color: var(--color-base); text-decoration: none; }
 .site-logo-img { width: 32px; height: 32px; display: block; }
-.site-search { flex: 1; max-width: 480px; position: relative; display: flex; gap: var(--spacing-50); }
-.site-search .stl-input { flex: 1; min-width: 0; font-size: var(--font-size-small); }
+/* 検索欄: 先頭に虫眼鏡、ボタンは隙間なく接する（Codex SearchInput。D-1c） */
+.site-search { flex: 1; max-width: 480px; position: relative; display: flex; gap: 0; }
+.site-search .stl-input {
+  flex: 1; min-width: 0; font-size: var(--font-size-small);
+  padding-left: var(--spacing-200); border-radius: var(--border-radius-base) 0 0 var(--border-radius-base);
+}
+.site-search > .stl-button {
+  border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px;
+}
+.site-search-icon {
+  position: absolute; left: var(--spacing-50); top: 50%; transform: translateY(-50%);
+  display: inline-flex; color: var(--color-subtle); pointer-events: none; z-index: 1;
+}
 .search-suggestions {
   position: absolute; top: calc(100% + var(--spacing-12)); left: 0; right: 0; z-index: 50;
   background: var(--background-color-base); border: 1px solid var(--border-color-subtle);
@@ -83,10 +95,33 @@
 }
 .search-suggestions li a:hover { text-decoration: none; }
 .search-suggestions li[aria-selected='true'] { background: var(--background-color-interactive-subtle); }
-.search-suggestions .sug-meta { color: var(--color-subtle); font-size: var(--font-size-x-small); }
+/* 候補の説明文はラベルの下の行（Codex MenuItem。S3-1）。タイトルは全体が太字で一致部分だけ通常（S3-2） */
+.search-suggestions .sug-meta { display: block; color: var(--color-subtle); font-size: var(--font-size-x-small); }
+.search-suggestions .cdx-search-result-title { font-weight: bold; }
+.search-suggestions .cdx-search-result-title__match { font-weight: normal; }
 .search-suggestions .sug-status { padding: var(--spacing-35) var(--spacing-75); color: var(--color-subtle); font-size: var(--font-size-small); }
 .search-suggestions .sug-fulltext { border-top: 1px solid var(--border-color-muted); margin-top: var(--spacing-25); }
+.search-suggestions .sug-fulltext a { display: flex; align-items: center; gap: var(--spacing-50); }
+.search-suggestions .sug-fulltext-icon { display: inline-flex; flex: none; color: var(--color-subtle); }
 .header-login { white-space: nowrap; font-size: var(--font-size-small); }
+
+/* 利用者メニュー（モバイルのヘッダー右端だけ出す。M-1c） */
+.stl-user-menu { display: none; position: relative; }
+.stl-user-menu summary {
+  display: inline-flex; align-items: center; gap: var(--spacing-12);
+  min-width: var(--min-size-interactive-touch); min-height: var(--min-size-interactive-touch);
+  justify-content: center; cursor: pointer; list-style: none; color: var(--color-base);
+}
+.stl-user-menu summary::-webkit-details-marker { display: none; }
+.stl-user-menu-caret { display: inline-flex; }
+.stl-user-menu-list {
+  position: absolute; right: 0; top: 100%; z-index: 160; min-width: 200px;
+  background: var(--background-color-base); border: 1px solid var(--border-color-subtle);
+  border-radius: var(--border-radius-base); box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.06);
+  margin: 0; padding: var(--spacing-25) 0; list-style: none;
+}
+.stl-user-menu-list a { display: block; padding: var(--spacing-35) var(--spacing-75); color: var(--color-base); }
+.stl-user-menu-list a:hover { background: var(--background-color-interactive-subtle); text-decoration: none; }
 
 /* ===== ページ操作ナビ（見た目はタブ、実体は nav リンク） ===== */
 .page-tabs {
@@ -101,13 +136,14 @@
   border-bottom: 2px solid transparent; margin-bottom: -1px;
 }
 .page-tabs a:hover { text-decoration: none; border-bottom-color: var(--border-color-subtle); }
-.page-tabs a[aria-current='page'] { color: var(--color-base); border-bottom-color: var(--color-progressive); font-weight: bold; }
+/* 選択中のタブは文字も下線も黒で太字にしない（Vector の配信 CSS。D-2b/D-2c） */
+.page-tabs a[aria-current='page'] { color: var(--color-base); border-bottom-color: var(--color-base); }
 .page-tabs a.stl-new-link { color: var(--color-destructive); }
-.page-tabs a.stl-new-link[aria-current='page'] { color: var(--color-destructive); border-bottom-color: var(--color-destructive); }
 .page-tabs .stl-tools { position: relative; }
 .stl-tools summary {
-  display: inline-flex; align-items: center; min-height: var(--min-size-interactive-pointer);
-  padding: 0 var(--spacing-75); color: var(--color-progressive); cursor: pointer; list-style: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: var(--min-size-interactive-pointer); min-height: var(--min-size-interactive-pointer);
+  padding: 0 var(--spacing-25); color: var(--color-progressive); cursor: pointer; list-style: none;
 }
 .stl-tools summary::-webkit-details-marker { display: none; }
 .stl-tools-menu {
@@ -145,18 +181,17 @@
 }
 
 /* ===== カテゴリ欄（catlinks） ===== */
+/* Vector の .catlinks: 角丸なし、枠は base 色、余白 5px（D-5a） */
 .catlinks {
-  clear: both; margin-top: var(--spacing-150); border: 1px solid var(--border-color-subtle);
-  border-radius: var(--border-radius-base); background: var(--background-color-neutral-subtle);
-  padding: var(--spacing-35) var(--spacing-75); font-size: var(--font-size-small); line-height: var(--line-height-small);
+  clear: both; margin-top: 1em; border: 1px solid var(--border-color-base);
+  background: var(--background-color-neutral-subtle);
+  padding: var(--spacing-30); font-size: var(--font-size-small); line-height: var(--line-height-small);
 }
 .catlinks a { text-decoration: none; }
 .mw-normal-catlinks ul { display: inline; list-style: none; margin: 0; padding: 0; }
-.mw-normal-catlinks li { display: inline; }
-.mw-normal-catlinks li + li {
-  border-left: 1px solid var(--border-color-subtle);
-  margin-left: var(--spacing-50); padding-left: var(--spacing-50);
-}
+.mw-normal-catlinks li { display: inline-block; line-height: 1.25em; margin: 0.125em 0; padding: 0 0.5em; }
+.mw-normal-catlinks li:first-child { padding-left: 0; }
+.mw-normal-catlinks li + li { border-left: 1px solid var(--border-color-base); }
 
 /* ===== Message（notice / warning / error / success） ===== */
 .stl-message {
@@ -180,8 +215,12 @@
 }
 
 /* ===== 全文検索ページ ===== */
-.search-form { display: flex; gap: var(--spacing-50); max-width: 560px; }
-.search-form .stl-input { flex: 1; min-width: 0; }
+.search-form { display: flex; gap: 0; max-width: 560px; position: relative; }
+.search-form .stl-input {
+  flex: 1; min-width: 0; padding-left: var(--spacing-200);
+  border-radius: var(--border-radius-base) 0 0 var(--border-radius-base);
+}
+.search-form > .stl-button { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
 .search-results { list-style: none; margin: var(--spacing-100) 0; padding: 0; }
 .search-results li { margin: 0 0 var(--spacing-100); }
 .mw-search-result-heading { font-size: var(--font-size-large); line-height: var(--line-height-large); margin: 0 0 var(--spacing-12); }

@@ -25,6 +25,7 @@
   --color-content-removed: #8b0000;
   /* 色：背景 */
   --background-color-base: #fff;
+  --background-color-disabled: #dadde3;
   --background-color-neutral: #eaecf0;
   --background-color-neutral-subtle: #f8f9fa;
   --background-color-interactive: #eaecf0;

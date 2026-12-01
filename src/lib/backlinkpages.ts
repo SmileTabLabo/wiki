@@ -55,7 +55,10 @@ export function backlinkPageProps(page: PageEntry, nth: number): BacklinkPagePro
         `(<a href="${backlinksUrl(p.slug)}">← リンク</a> | <a href="${editUrl(p.collection, p.slug)}">編集</a>)</li>`,
     )
     .join('');
-  let assembled = `<p>${direct.length}件の項目を表示中</p><ul>${directItems}</ul>`;
+  const targetName = esc(cleanText(String(page.data.name ?? page.slug)));
+  let assembled =
+    `<p>以下のページが、<strong>${targetName}</strong> にリンクしています:</p>` +
+    `<p>${direct.length}件の項目を表示中</p><ul id="mw-whatlinkshere-list">${directItems}</ul>`;
   if (nth === 1 && rev.indirect.length) {
     const indirectItems = rev.indirect
       .map(

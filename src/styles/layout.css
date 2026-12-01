@@ -14,8 +14,35 @@
 .sidebar-left ul { list-style: none; margin: 0; padding: 0; }
 .sidebar-left li { margin: var(--spacing-25) 0; }
 .sidebar-left a { display: block; padding: var(--spacing-12) 0; overflow-wrap: break-word; }
+/* メインメニュー: デスクトップでは ☰ の下に開くドロップダウン（D-1b）。
+   左列に固定しない。開いていない間は出さない */
+.stl-main-menu {
+  display: none; position: absolute; top: calc(100% + var(--spacing-50)); left: 0; z-index: 150;
+  width: 240px; max-width: 85vw;
+  background: var(--background-color-base); border: 1px solid var(--border-color-subtle);
+  border-radius: var(--border-radius-base); box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.06);
+  padding: var(--spacing-75) var(--spacing-100);
+  font-size: var(--font-size-small); line-height: var(--line-height-small);
+}
+.stl-main-menu.open { display: block; }
+.stl-main-menu h3 {
+  font-size: var(--font-size-small); font-weight: bold; color: var(--color-base);
+  border-bottom: 1px solid var(--border-color-muted); padding-bottom: var(--spacing-25);
+  margin: 0 0 var(--spacing-50);
+}
+.stl-main-menu ul { list-style: none; margin: 0; padding: 0; }
+.stl-main-menu li { margin: var(--spacing-25) 0; }
+.stl-main-menu a { display: block; padding: var(--spacing-12) 0; overflow-wrap: break-word; }
 /* ドロワー内のログイン（モバイルだけ出す。M-HDR-1 / M-MENU-1） */
 .stl-menu-login { display: none; }
+/* デスクトップではヘッダーの下に罫を引かない（D-1a） */
+@media (min-width: 1120px) {
+  .site-header { border-bottom: none; }
+}
+/* 特別ページの H1 は sans（M-3c。太さはモバイルだけ太字） */
+#firstHeading.stl-special-heading { font-family: var(--font-family-sans); }
+/* モバイルのフッターのワードマークはモバイルだけ（M-5a） */
+.footer-wordmark { display: none; }
 /* ドロワーの背景の幕（開いている間だけ、ドロワーのある幅で出す。M-MENU-1） */
 .stl-menu-mask { display: none; }
 /* モバイルのページ操作の行と最終更新バーは、モバイル幅だけ出す（M-PA-1 / M-LM-1） */
@@ -55,32 +82,49 @@
   max-width: 1400px; margin-left: auto; margin-right: auto;
 }
 
-/* タブレット・スマホ：左カラムはドロワー */
+/* タブレット・スマホ：メインメニューはドロワー、左カラム（目次）は出さない */
 @media (max-width: 1119px) { /* --min-width-breakpoint-desktop: 1120px の手前 */
-  .stl-menu-toggle { display: inline-flex; }
-  .sidebar-left {
-    position: fixed; inset: 0 auto 0 0; z-index: 150; width: 280px; max-width: 85vw;
-    background: var(--background-color-base); border-right: 1px solid var(--border-color-subtle);
-    padding: var(--spacing-100); overflow-y: auto; transform: translateX(-100%);
-    transition: transform 0.2s ease;
+  .sidebar-left { display: none; } /* 目次はタイトルバーのドロップダウン側だけに出す */
+  .stl-main-menu {
+    display: block; position: fixed; inset: 0 auto 0 0; z-index: 150; width: 280px;
+    border: none; border-right: 1px solid var(--border-color-subtle); border-radius: 0;
+    box-shadow: none; padding: var(--spacing-100); overflow-y: auto;
+    transform: translateX(-100%); transition: transform 0.2s ease;
   }
-  .sidebar-left.open { transform: none; box-shadow: 0 0 16px 0 rgba(0, 0, 0, 0.06); }
+  .stl-main-menu.open { transform: none; box-shadow: 0 0 16px 0 rgba(0, 0, 0, 0.06); }
   .stl-menu-mask.open {
     display: block; position: fixed; inset: 0; z-index: 140;
     background: rgba(0, 0, 0, 0.5);
   }
-  .sidebar-left .toc { display: none; } /* 目次はタイトルバーのドロップダウン側だけに出す */
   .toc-dropdown { display: block; }
   .layout { padding: var(--spacing-75); }
   .main-column { max-width: none; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-left { transition: none; }
+  .stl-main-menu { transition: none; }
 }
 
 /* スマホ（Minerva） */
 @media (max-width: 639px) { /* --min-width-breakpoint-tablet: 640px の手前 */
-  .stl-search-toggle { display: inline-flex; }
+  /* ヘッダーは灰色の帯で下端は inset の影、高さ 3.375em（Minerva の配信 CSS。M-1a） */
+  .site-header {
+    background: var(--background-color-interactive); border-bottom: none;
+    box-shadow: inset 0 -1px 3px rgba(0, 0, 0, 0.08);
+    box-sizing: border-box; height: 3.375em; padding: 0 var(--spacing-100);
+  }
+  /* 検索アイコンは右側へ寄せ、その右端に利用者メニュー（M-1b/M-1c） */
+  .stl-search-toggle { display: inline-flex; margin-left: auto; }
+  .stl-user-menu { display: block; }
+  .header-end { gap: var(--spacing-50); }
+  /* 記事の H1 は 1.7em（M-3b）。特別ページの H1 は sans の太字（M-3c） */
+  #firstHeading { font-size: 1.7em; }
+  #firstHeading.stl-special-heading { font-weight: bold; }
+  /* フッターの先頭にワードマークと罫（M-5a） */
+  .footer-wordmark {
+    display: block; font-weight: bold; color: var(--color-base);
+    padding-bottom: var(--spacing-75); margin-bottom: var(--spacing-75);
+    border-bottom: 1px solid var(--border-color-subtle);
+  }
   .site-search { display: none; }
   /* 検索は画面全体のダイアログ（S-1）。上に閉じるボタンと入力欄、下に候補 */
   .site-search.open {
@@ -89,6 +133,8 @@
     flex-wrap: wrap; align-content: flex-start; align-items: center;
     padding: var(--spacing-50) var(--spacing-100);
   }
+  .site-search.open .site-search-icon { display: none; }
+  .site-search.open .stl-input { padding-left: var(--spacing-50); }
   .site-search.open .stl-search-close {
     display: inline-flex; align-items: center; justify-content: center; flex: none;
     width: var(--min-size-interactive-touch); height: var(--min-size-interactive-touch);
@@ -104,7 +150,7 @@
   .layout { flex-direction: column; padding: var(--spacing-75); }
   /* ヘッダーのログインはドロワーの中へ（M-HDR-1 / M-MENU-1） */
   .header-login { display: none; }
-  .sidebar-left ul.stl-menu-login {
+  .stl-main-menu ul.stl-menu-login {
     display: block; border-top: 1px solid var(--border-color-muted);
     margin-top: var(--spacing-75); padding-top: var(--spacing-50);
   }

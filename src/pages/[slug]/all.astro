@@ -15,7 +15,7 @@ const name = cleanText(String(props.page.data.name ?? props.page.slug));
 const assembled = stripSysMarks(`<h2>配下の全ページ</h2><p>${props.total}件</p>${props.listHtml}${props.navHtml}`);
 ---
 
-<BaseLayout title={memberPageTitle(props, 'all')} heading={name} slug={props.page.slug} collection={props.page.collection} links={props.links}>
+<BaseLayout title={memberPageTitle(props, 'all')} heading={name} special links={props.links}>
   <p><a href={pageUrl(props.page.slug)}>← {name}</a></p>
   <Fragment set:html={assembled} />
 </BaseLayout>

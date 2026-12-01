@@ -61,6 +61,40 @@ function htmlToText(html) {
 }
 
 /** ページ本文の HTML だけを取り出す（ヘッダ・メニュー・目次は索引に入れない、N-6） */
+/** 開始タグの正規表現に一致する要素を、入れ子を数えて丸ごと取り除く */
+function stripElement(html, startRe, tag) {
+  let out = html;
+  for (;;) {
+    const m = startRe.exec(out);
+    if (!m) return out;
+    const openRe = new RegExp(`<${tag}\\b`, 'g');
+    const closeRe = new RegExp(`</${tag}>`, 'g');
+    let depth = 0;
+    let end = -1;
+    let i = m.index;
+    while (i < out.length) {
+      openRe.lastIndex = i;
+      closeRe.lastIndex = i;
+      const o = openRe.exec(out);
+      const c = closeRe.exec(out);
+      if (!c) break;
+      if (o && o.index < c.index) {
+        depth++;
+        i = o.index + o[0].length;
+      } else {
+        depth--;
+        i = c.index + c[0].length;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    if (end < 0) return out;
+    out = out.slice(0, m.index) + ' ' + out.slice(end);
+  }
+}
+
 function articleText(html) {
   const m = /<article\b[^>]*>([\s\S]*?)<\/article>/.exec(html);
   let body = m ? m[1] : html;
@@ -70,6 +104,15 @@ function articleText(html) {
       .replace(/<nav\b[\s\S]*?<\/nav>/gi, ' ')
       .replace(/<footer\b[\s\S]*?<\/footer>/gi, ' ')
       .replace(/<aside\b[\s\S]*?<\/aside>/gi, ' ');
+  }
+  // UI の文字と自動生成の節は索引に入れない（S3-9）: 節編集リンク、
+  // カテゴリの生成部分、「逆引き」以降の自動の節を取り除く
+  body = stripElement(body, /<span class="mw-editsection"/, 'span');
+  body = stripElement(body, /<div class="mw-category-generated"/, 'div');
+  const rev = /<h2 id="逆引き"/.exec(body);
+  if (rev) {
+    const wrapStart = body.lastIndexOf('<div class="mw-heading', rev.index);
+    body = body.slice(0, wrapStart >= 0 && rev.index - wrapStart < 300 ? wrapStart : rev.index);
   }
   return htmlToText(body);
 }
@@ -91,6 +134,15 @@ function main() {
   for (const line of gitText(['ls-tree', '-r', 'HEAD', '--', 'content/']).split('\n')) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line);
     if (m) oidByPath.set(m[2], m[1]);
+  }
+  // パスごとの最終コミット日時（検索結果のデータ行用。S3-10）。1回の走査で取る
+  const lastCommitByPath = new Map();
+  {
+    let current = '';
+    for (const line of gitText(['log', '--format=@%cI', '--name-only', '--', 'content/']).split('\n')) {
+      if (line.startsWith('@')) current = line.slice(1).trim();
+      else if (line && current && !lastCommitByPath.has(line)) lastCommitByPath.set(line, current);
+    }
   }
 
   const files = new Map(); // relpath -> string
@@ -220,7 +272,14 @@ function main() {
         .join(' ');
       text = `${String(p.data.name ?? p.slug)} ${scalars} ${stripCodeSegments(p.body ?? '')}`;
     }
-    docs.push({ slug: p.slug, title: String(p.data.name ?? p.slug), text, collection: p.collection });
+    docs.push({
+      slug: p.slug,
+      title: String(p.data.name ?? p.slug),
+      text,
+      collection: p.collection,
+      bytes: Buffer.byteLength(text),
+      updated: p.path ? (lastCommitByPath.get(p.path) ?? '') : '',
+    });
   }
   const inverted = new Map(); // term -> Map slug -> tf
   // 文書ごとの tf はテキストのハッシュでキャッシュする（W-18 の増分化）
@@ -327,7 +386,7 @@ function main() {
   for (const doc of docs) {
     const n = shardOf(doc.slug, docShards);
     if (!dShards.has(n)) dShards.set(n, {});
-    dShards.get(n)[doc.slug] = [doc.title, doc.text.slice(0, 300), doc.collection];
+    dShards.get(n)[doc.slug] = [doc.title, doc.text.slice(0, 300), doc.collection, doc.bytes, doc.updated];
   }
   for (const [n, obj] of dShards) put(`d/${n}.json`, obj);
 

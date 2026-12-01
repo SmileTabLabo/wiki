@@ -95,24 +95,30 @@ function lineHtml(line: RecentLine): string {
   const { row, change } = line;
   const parts: string[] = [];
   if (row.hash) {
-    parts.push(`<a href="${commitUrl(row.hash)}">差分</a>`);
-    parts.push(`<a href="${historyUrl(`content/${change.collection}/${change.slug}.md`)}">履歴</a>`);
+    // 区切り（括弧・「 | 」・「. .」・「；」）は CSS が出す（R3-1）
+    parts.push(
+      `<span class="mw-changeslist-links"><span><a href="${commitUrl(row.hash)}">差分</a></span>` +
+      `<span><a href="${historyUrl(`content/${change.collection}/${change.slug}.md`)}">履歴</a></span></span>`,
+    );
+    parts.push('<span class="mw-changeslist-separator"></span>');
   }
-  if (line.added) parts.push('<abbr class="newpage" title="新規ページ">新</abbr>');
+  if (line.added) parts.push('<abbr class="newpage" title="ページの新規作成">N</abbr>');
   parts.push(
     change.deleted
-      ? `<span>${esc(cleanText(change.name))}（削除）</span>`
-      : `<a href="${pageUrl(change.slug)}">${esc(cleanText(change.name))}</a>`,
+      ? `<span class="mw-changeslist-title">${esc(cleanText(change.name))}（削除）</span>`
+      : `<a class="mw-changeslist-title" href="${pageUrl(change.slug)}">${esc(cleanText(change.name))}</a>`,
   );
-  if (row.time) parts.push(esc(row.time));
-  if (row.author) parts.push(`<span>${esc(cleanText(row.author))}</span>`);
-  if (row.subject) {
-    const subject = row.hash
-      ? `<a href="${commitUrl(row.hash)}">${esc(cleanText(row.subject))}</a>`
-      : esc(cleanText(row.subject));
-    parts.push(`(${subject})`);
+  if (row.time) {
+    parts.push('<span class="mw-changeslist-separator--semicolon"></span>');
+    parts.push(`<span class="mw-changeslist-date">${esc(row.time)}</span>`);
+    parts.push('<span class="mw-changeslist-separator"></span>');
   }
-  return `<li>${parts.join(' ')}</li>`;
+  if (row.author) parts.push(`<span class="mw-userlink">${esc(cleanText(row.author))}</span>`);
+  if (row.subject) {
+    // 要約はリンクにせず、括弧つきの斜体にする（R3-3）
+    parts.push(`<span class="comment">(${esc(cleanText(row.subject))})</span>`);
+  }
+  return `<li class="mw-changeslist-line"><span class="mw-changeslist-line-inner">${parts.join(' ')}</span></li>`;
 }
 
 /** 最近の更新の行一覧 HTML（日付でまとめ、行はコミット × ページ） */
@@ -122,7 +128,7 @@ export function recentLinesHtml(lines: RecentLine[]): string {
   let openDate = '';
   let items: string[] = [];
   const flush = () => {
-    if (items.length) html += `<h4>${esc(recentDateHeading(openDate))}</h4><ul>${items.join('')}</ul>`;
+    if (items.length) html += `<h4>${esc(recentDateHeading(openDate))}</h4><ul class="special">${items.join('')}</ul>`;
     items = [];
   };
   for (const line of lines) {

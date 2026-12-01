@@ -4,6 +4,7 @@
 // DOM は createElement と textContent だけで組み立てる（innerHTML は使わない）。
 import { normalizeText, queryKeys } from '../lib/normalize.js';
 import { collectionLabel } from '../lib/collections.js';
+import { iconSvg } from '../lib/icons';
 
 type Entry = [string, string, string, string[], string[], string[], string, string[]?];
 
@@ -123,12 +124,27 @@ if (input && list) {
       const a = document.createElement('a');
       a.href = `${siteBase}${e[0]}/`;
       a.tabIndex = -1;
-      a.textContent = e[1];
+      // タイトルは全体を太字にし、入力と一致した部分だけ通常の太さにする（Codex SearchResultTitle。S3-2）
+      const title = document.createElement('span');
+      title.className = 'cdx-search-result-title';
+      const q = query.trim();
+      const idx = q ? e[1].toLowerCase().indexOf(q.toLowerCase()) : -1;
+      if (idx >= 0) {
+        title.appendChild(document.createTextNode(e[1].slice(0, idx)));
+        const match = document.createElement('span');
+        match.className = 'cdx-search-result-title__match';
+        match.textContent = e[1].slice(idx, idx + q.length);
+        title.appendChild(match);
+        title.appendChild(document.createTextNode(e[1].slice(idx + q.length)));
+      } else {
+        title.textContent = e[1];
+      }
+      a.appendChild(title);
       const meta = [collectionLabel(e[6]), e[2]].filter(Boolean).join(' / ');
       if (meta) {
         const span = document.createElement('span');
         span.className = 'sug-meta';
-        span.textContent = ` ${meta}`;
+        span.textContent = meta;
         a.appendChild(span);
       }
       li.appendChild(a);
@@ -145,11 +161,19 @@ if (input && list) {
     const a = document.createElement('a');
     a.href = `${siteBase}search/?q=${encodeURIComponent(query)}`;
     a.tabIndex = -1;
+    // 先頭に Codex の articleSearch アイコン（TypeaheadSearch の search-footer。S3-3）
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'sug-fulltext-icon';
+    const svgDoc = new DOMParser().parseFromString(iconSvg('articleSearch', 20), 'image/svg+xml');
+    iconSpan.appendChild(document.importNode(svgDoc.documentElement, true));
+    a.appendChild(iconSpan);
+    const label = document.createElement('span');
     // MediaWiki の searchsuggest-containing: 「〈q〉 を含むページを検索」（q は太字）
     const strong = document.createElement('strong');
     strong.textContent = query;
-    a.appendChild(strong);
-    a.appendChild(document.createTextNode(' を含むページを検索'));
+    label.appendChild(strong);
+    label.appendChild(document.createTextNode(' を含むページを検索'));
+    a.appendChild(label);
     li.appendChild(a);
     li.addEventListener('mouseenter', () => setActive(fullIndex));
     list!.appendChild(li);
