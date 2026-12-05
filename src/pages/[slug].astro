@@ -91,6 +91,6 @@ const revisionUrl = lastCommit
   : '';
 ---
 
-<BaseLayout title={name} heading={name} namespaceLabel={isCategory ? 'カテゴリ' : undefined} slug={page.slug} collection={page.collection} toc={toc} categories={categories} updated={updated} revisionUrl={revisionUrl} links={headLinks}>
+<BaseLayout title={name} heading={isCategory ? `Category:${name}` : name} namespaceLabel={isCategory ? 'カテゴリ' : undefined} slug={page.slug} collection={page.collection} toc={toc} categories={categories} updated={updated} revisionUrl={revisionUrl} backlinksHref={revDirect.length > 0 ? backlinksUrl(page.slug) : undefined} links={headLinks}>
   <Fragment set:html={bodyHtml} />
 </BaseLayout>

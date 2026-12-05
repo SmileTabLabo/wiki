@@ -7,9 +7,9 @@ import { sysAttr } from './sysmark';
 import { shouldRender } from './renderlist';
 
 /**
- * 参照元の全件一覧（M-2）。生成するのは、本体ページから誘導される
- * 「直接の参照元が上限を超えたページ」だけ（本体と同じ条件）。
- * 全件一覧も上限ごとにページ分けし、1ページの大きさに上限を持たせる。
+ * 参照元の全件一覧（Q3-6）。実物の Special:WhatLinksHere と同じく、
+ * 参照元があるページはすべて対象にする（本体ページの上限条件とは切り離した）。
+ * 全件一覧は上限ごとにページ分けし、1ページの大きさに上限を持たせる。
  */
 export const BACKLINKS_PER_PAGE = REVERSE_DIRECT_LIMIT;
 
@@ -43,8 +43,8 @@ function linksFor(slug: string, current: number, pages: number): { rel: string; 
 /** nth ページ目（1始まり）の props。生成対象でなければ null */
 export function backlinkPageProps(page: PageEntry, nth: number): BacklinkPageProps | null {
   const rev = reverseLinks(page.slug, { directLimit: nth * BACKLINKS_PER_PAGE });
-  // 生成条件は本体ページの誘導条件と同じ（直接の参照元が上限を超えること）
-  if (rev.directTotal <= BACKLINKS_PER_PAGE) return null;
+  // 参照元が1件もなければ作らない（Q3-6）
+  if (rev.directTotal < 1) return null;
   const pages = Math.max(1, Math.ceil(rev.directTotal / BACKLINKS_PER_PAGE));
   if (nth > pages) return null;
   const direct = rev.direct.slice((nth - 1) * BACKLINKS_PER_PAGE, nth * BACKLINKS_PER_PAGE);

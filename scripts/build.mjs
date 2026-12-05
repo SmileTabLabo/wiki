@@ -236,11 +236,10 @@ function buildModel() {
       fp: sha([own, targetNames, inSig, twoHopSig, catNames, directSig, childrenSig, String(allCount), updated, mediaRefs].join('|')),
     });
 
-    // 参照元の全件一覧: 本体ページから誘導されるのは直接の参照元が上限を
-    // 超えた場合だけなので、生成も同じ条件にする（M-2）。上限以下では
-    // 本体と同じ内容の重複ファイルになるため作らない。全件一覧も
-    // 上限ごとにページ分けし、ページごとに指紋を持つ。
-    if (inFrom.length > REVERSE_LIMIT) {
+    // 参照元の全件一覧: 参照元があるページはすべて生成する（Q3-6。
+    // 実物の Special:WhatLinksHere と同じく全ページで開けるようにする）。
+    // 全件一覧は上限ごとにページ分けし、ページごとに指紋を持つ。
+    if (inFrom.length > 0) {
       const totalPages = Math.ceil(inFrom.length / REVERSE_LIMIT);
       for (let n = 1; n <= totalPages; n++) {
         const slice = inFrom.slice((n - 1) * REVERSE_LIMIT, n * REVERSE_LIMIT);

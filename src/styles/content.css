@@ -1,7 +1,7 @@
 /* 記事本文（.article 配下）。編集側プレビューと共用する。
    本文の文字は Body スタイル＋日本語向け行間 --stl-line-height-body を使う */
 .article { line-height: var(--stl-line-height-body); overflow-wrap: break-word; }
-.article a { text-decoration: underline; } /* Q9：本文内リンクは下線あり（色だけに頼らない） */
+.article a { text-decoration: none; } /* Q3-3：実物に合わせ、下線は hover のときだけ */
 .article a:hover { text-decoration: underline; }
 
 .article h1 {
@@ -203,4 +203,10 @@ ul.special li { list-style-type: none; }
   .mw-changeslist-separator, .mw-changeslist-separator--semicolon { display: none; }
   /* float の行を閉じる */
   .mw-changeslist-line::after { content: ''; display: block; clear: both; }
+}
+
+/* デスクトップの記事見出し（H1/H2）は sans（Q3-1。実物の Vector は ja でも sans）。
+   モバイルは serif のまま（M-3） */
+@media (min-width: 1120px) {
+  .article h1, .article h2 { font-family: var(--font-family-sans); }
 }

@@ -5,9 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 /**
- * 参照元の全件一覧（M-2）。
- * 生成は「直接の参照元が上限（200件）を超えたページ」だけ。
- * 全件一覧も上限ごとにページ分けされる。
+ * 参照元の全件一覧（Q3-6）。
+ * 生成は「直接の参照元が1件以上あるページ」すべて。
+ * 全件一覧は上限（200件）ごとにページ分けされる。
  */
 
 let root: string;
@@ -63,8 +63,8 @@ const countItems = (html: string) => (html.match(/\/linker-\d+\//g) ?? []).lengt
 /** リンク元一覧の行数（各行の「← リンク」の数） */
 const countRows = (html: string) => (html.match(/>← リンク<\/a>/g) ?? []).length;
 
-describe('参照元の全件一覧（M-2）', () => {
-  it('上限を超えたページだけ生成され、上限ごとにページ分けされる', () => {
+describe('参照元の全件一覧（Q3-6）', () => {
+  it('上限を超えたページは上限ごとにページ分けされる', () => {
     const p1 = read('hub/backlinks/index.html');
     expect(p1).toContain('200件の項目を表示中');
     expect(countRows(p1)).toBe(200);
@@ -79,8 +79,13 @@ describe('参照元の全件一覧（M-2）', () => {
     expect(p2).not.toContain('2 / 2');
   });
 
-  it('上限以下のページには全件一覧が生成されない', () => {
-    expect(fs.existsSync(path.join(dist, 'low/backlinks/index.html'))).toBe(false);
+  it('参照元が1件のページにも全件一覧が生成される（上限以下でも作る）', () => {
+    const p = read('low/backlinks/index.html');
+    expect(p).toContain('1件の項目を表示中');
+    expect(countRows(p)).toBe(1);
+    expect(p).toContain('唯一の参照');
+    // 1ページだけなのでページ送りは出ない
+    expect(p).not.toContain('前の 200 件');
   });
 
   it('本体ページは上限超えのときだけ全件一覧へ誘導する', () => {

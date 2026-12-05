@@ -41,6 +41,12 @@
 }
 /* 特別ページの H1 は sans（M-3c。太さはモバイルだけ太字） */
 #firstHeading.stl-special-heading { font-family: var(--font-family-sans); }
+/* siteSub「出典： …」（Q3-2。Vector にはある。Minerva にはないのでモバイルでは隠す）。
+   見出しの下の行に出す（ヘッダーは flex のため 100% 幅で折り返す） */
+#siteSub {
+  font-size: var(--font-size-small); color: var(--color-subtle);
+  flex-basis: 100%;
+}
 /* モバイルのフッターのワードマークはモバイルだけ（M-5a） */
 .footer-wordmark { display: none; }
 /* ドロワーの背景の幕（開いている間だけ、ドロワーのある幅で出す。M-MENU-1） */
@@ -65,7 +71,7 @@
 .toc-list li.toc-collapsed > .toc-toggle svg { transform: rotate(-90deg); }
 .toc-list a[aria-current='true'] { color: var(--color-base); font-weight: bold; }
 .mw-body-header {
-  display: flex; align-items: flex-start; gap: var(--spacing-75);
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--spacing-75);
   border-bottom: 1px solid var(--border-color-subtle);
   margin-bottom: var(--spacing-75); padding-bottom: var(--spacing-25);
 }
@@ -73,6 +79,11 @@
   font-family: var(--font-family-serif); font-size: var(--font-size-xxx-large);
   line-height: var(--line-height-xxx-large); font-weight: normal;
   margin: 0; min-width: 0; overflow-wrap: break-word;
+}
+/* デスクトップの H1 は sans（Q3-1。実物の Vector は ja でも sans）。
+   モバイルは serif のまま（M-3）。基本規則の後に置くこと（同詳細度のため順序で勝つ） */
+@media (min-width: 1120px) {
+  #firstHeading { font-family: var(--font-family-sans); }
 }
 .main-column { flex: 1; min-width: 0; max-width: var(--stl-content-max-width); }
 .site-footer {
@@ -119,6 +130,8 @@
   /* 記事の H1 は 1.7em（M-3b）。特別ページの H1 は sans の太字（M-3c） */
   #firstHeading { font-size: 1.7em; }
   #firstHeading.stl-special-heading { font-weight: bold; }
+  /* siteSub はモバイルでは出さない（Q3-2） */
+  #siteSub { display: none; }
   /* フッターの先頭にワードマークと罫（M-5a） */
   .footer-wordmark {
     display: block; font-weight: bold; color: var(--color-base);
