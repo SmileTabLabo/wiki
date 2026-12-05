@@ -114,6 +114,13 @@
 .mw-category.mw-category-columns .mw-category-group li { break-inside: avoid-column; }
 .mw-category.mw-category-columns .mw-category-group li a { overflow-wrap: break-word; }
 
+/* 下位カテゴリの一覧（CategoryTree の表示相当。Q3-7）。箇条書きの点はない。
+   ▸ は下位カテゴリがあれば青、なければ灰色 */
+.mw-category-tree { list-style: none; margin: 0; padding-left: 0; }
+.mw-category-tree li { list-style: none; }
+.mw-category-tree-toggle { color: var(--color-progressive); }
+.mw-category-tree-toggle:not(.mw-category-tree-has-children) { color: var(--color-subtle); }
+
 /* 最近の更新の行（core の ChangesList と interface.helpers の区切り。R3-1〜R3-3） */
 .mw-changeslist-links::before { content: '('; }
 .mw-changeslist-links::after { content: ')'; }

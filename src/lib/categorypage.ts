@@ -88,6 +88,30 @@ export function childCategoriesHtml(category: PageEntry): string {
   return letterGroupedListHtml(children);
 }
 
+/**
+ * 下位カテゴリの一覧（CategoryTree の表示相当、Q3-7）。
+ * 各行は ▸（下位カテゴリがあれば青、なければ灰色）＋名前＋件数
+ * 「(Nサブカテゴリ、Nページ)」。箇条書きの点はない。件数は直接の
+ * 所属（下位カテゴリ数・ページ数）で、0 の側は出さない。
+ * 展開はしない（静的生成のため。名前のリンクで下位カテゴリへ行ける）。
+ */
+export function childCategoriesTreeHtml(category: PageEntry): string {
+  const g = getGraph();
+  const children = childCategoryPages(category);
+  if (!children.length) return '';
+  const items = children.map((p) => {
+    const subcats = g.catChildren.get(p.slug)?.length ?? 0;
+    const pages = g.directMembers.get(p.slug)?.length ?? 0;
+    const parts: string[] = [];
+    if (subcats > 0) parts.push(`${subcats}サブカテゴリ`);
+    if (pages > 0) parts.push(`${pages}ページ`);
+    const count = parts.length ? ` <span class="mw-category-tree-count"${sysAttr}>(${parts.join('、')})</span>` : '';
+    const toggleCls = subcats > 0 ? 'mw-category-tree-toggle mw-category-tree-has-children' : 'mw-category-tree-toggle';
+    return `<li><span class="${toggleCls}"${sysAttr}>▸</span> <a href="${pageUrl(p.slug)}">${esc(pageNameOf(p))}</a>${count}</li>`;
+  }).join('');
+  return `<ul class="mw-category-tree"${sysAttr}>${items}</ul>`;
+}
+
 /** 下位カテゴリの件数の文言（CategoryViewer の category-subcat-count 相当） */
 export function subcatCountText(total: number, shown: number): string {
   return `このカテゴリには下位カテゴリ ${total} 件が含まれており、そのうち以下の ${shown} 件を表示しています。`;
@@ -140,7 +164,7 @@ export function categoryGeneratedHtml(category: PageEntry): { html: string; tota
   let inner = '';
   if (children.length) {
     inner += `<div id="mw-subcategories"${sysAttr}><h2${sysAttr}>下位カテゴリ</h2>` +
-      `<p>${subcatCountText(children.length, children.length)}</p>${letterGroupedListHtml(children)}</div>`;
+      `<p>${subcatCountText(children.length, children.length)}</p>${childCategoriesTreeHtml(category)}</div>`;
   }
   if (direct.total > 0) {
     const allLink = `<p><a href="${allMembersUrl(category.slug)}">配下の全ページ（${g.allMembers(category.slug).length}件）</a></p>`;

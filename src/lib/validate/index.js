@@ -47,6 +47,8 @@ export const RULES = {
     'mw-heading', 'mw-heading2', 'mw-heading3', 'mw-heading4', 'mw-heading5', 'mw-heading6',
     'mw-editsection', 'mw-editsection-bracket', 'mw-editsection-icon', 'mw-editsection-label', 'mw-category-generated',
     'mw-category', 'mw-category-columns', 'mw-category-group',
+    'mw-category-tree', 'mw-category-tree-toggle', 'mw-category-tree-has-children',
+    'mw-category-tree-count',
   ],
   /** 論理メディアパス /m/<sha256>.<ext> の形 */
   mediaPathPattern: '^\\/m\\/[0-9a-f]{64}\\.[a-z0-9]{2,5}$',

@@ -132,6 +132,8 @@
   #firstHeading.stl-special-heading { font-weight: bold; }
   /* siteSub はモバイルでは出さない（Q3-2） */
   #siteSub { display: none; }
+  /* ヘッダーのロゴ画像はモバイルでは出さず、ワードマークだけにする（Q3-4） */
+  .site-logo-img { display: none; }
   /* フッターの先頭にワードマークと罫（M-5a） */
   .footer-wordmark {
     display: block; font-weight: bold; color: var(--color-base);
