@@ -2,7 +2,10 @@ import { test, expect } from '@playwright/test';
 
 test('404: 存在しないページは 404 のまま', async ({ page }) => {
   await page.goto('/no-such-page-xyz/');
-  await expect(page.locator('h1')).toHaveText('ページが見つかりません');
+  // 転送に一致しなければ、実物の「内容がないページ」の画面になる:
+  // 見出しは slug、本文は検索・作成の案内（redirect404.ts の描き直し）
+  await expect(page.locator('h1')).toHaveText('no-such-page-xyz');
+  await expect(page.locator('#stl-notfound-search')).toHaveAttribute('href', /\/search\/\?q=no-such-page-xyz$/);
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/no-such-page-xyz/);
 });

@@ -236,17 +236,18 @@ function buildModel() {
       fp: sha([own, targetNames, inSig, twoHopSig, catNames, directSig, childrenSig, String(allCount), updated, mediaRefs].join('|')),
     });
 
-    // 参照元の全件一覧: 参照元があるページはすべて生成する（Q3-6。
-    // 実物の Special:WhatLinksHere と同じく全ページで開けるようにする）。
-    // 全件一覧は上限ごとにページ分けし、ページごとに指紋を持つ。
-    if (inFrom.length > 0) {
-      const totalPages = Math.ceil(inFrom.length / REVERSE_LIMIT);
+    // 参照元の一覧: 実物の Special:WhatLinksHere と同じく全ページ分を
+    // 生成する（参照元が0件でも1ページ目は作る。描画側 backlinkpaths と
+    // 対象を一致させること）。上限ごとにページ分けし、ページごとに指紋を持つ。
+    {
+      const totalPages = Math.max(1, Math.ceil(inFrom.length / REVERSE_LIMIT));
       for (let n = 1; n <= totalPages; n++) {
         const slice = inFrom.slice((n - 1) * REVERSE_LIMIT, n * REVERSE_LIMIT);
         const sliceSig = slice.map((f) => `${f}=${nameOf(f) ?? ''}`).join(',');
         outputs.set(`backlinks:${p.slug}:${n}`, {
           file: n === 1 ? `${p.slug}/backlinks/index.html` : `${p.slug}/backlinks/${n}/index.html`,
-          fp: sha(`backlinks|${sliceSig}|${n === 1 ? twoHopSig : ''}|${totalPages}`),
+          // 対象ページ自身の名称も本文（「〜にリンクしています」）に出るため指紋に含める
+          fp: sha(`backlinks|${nameOf(p.slug) ?? ''}|${sliceSig}|${n === 1 ? twoHopSig : ''}|${totalPages}`),
         });
       }
     }
