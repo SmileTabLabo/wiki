@@ -38,6 +38,9 @@ jobs:
       - name: SITE_BASE=/wiki/ でビルド
         env:
           SITE_BASE: /wiki/
+          # メディア台帳の大きさ取得を API 経路にする（publish と同じ。
+          # 無いと台帳生成が失敗する）
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run build
       - name: リンク検査
         env:
@@ -59,6 +62,7 @@ jobs:
         env:
           SITE_ORIGIN: http://localhost:4321
           SEARCH_ORIGIN: http://localhost:4322
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
