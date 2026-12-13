@@ -51,71 +51,122 @@ interface Manifest {
   termShards: number;
   docShards: number;
   stopTerms?: string[];
+  membershipShards?: number;
+  clippedTerms?: string[];
+  stopTopK?: number;
 }
 
-let manifestPromise: Promise<Manifest | null> | null = null;
-function loadManifest(): Promise<Manifest | null> {
+type Dictionary = Record<string, unknown>;
+function isRecord(value: unknown): value is Dictionary {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+let manifestPromise: Promise<Manifest> | null = null;
+let generation = 0;
+const fileCache = new Map<string, Promise<Dictionary>>();
+function loadJson(path: string, hash: string): Promise<Dictionary> {
+  const url = `${origin}/${path}${hash ? `?h=${encodeURIComponent(hash)}` : ''}`;
+  const cached = fileCache.get(url);
+  if (cached) return cached;
+  const request = fetch(url, { cache: 'no-cache' }).then(async (response) => {
+    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+    const data: unknown = await response.json();
+    if (!isRecord(data)) throw new Error(`Invalid index: ${path}`);
+    return data;
+  });
+  // 長い検索セッションでも取得済みの全シャードをメモリに残さない。
+  if (fileCache.size >= 128) fileCache.delete(fileCache.keys().next().value!);
+  fileCache.set(url, request);
+  void request.catch(() => {
+    if (fileCache.get(url) === request) fileCache.delete(url);
+  });
+  return request;
+}
+
+function loadManifest(): Promise<Manifest> {
   if (!manifestPromise) {
-    manifestPromise = fetch(`${origin}/manifest.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
+    manifestPromise = loadJson('manifest.json', '').then((data) => {
+      const m = data as unknown as Manifest;
+      if (typeof m.hash !== 'string' || !m.hash ||
+          !Number.isSafeInteger(m.docCount) || m.docCount < 0 ||
+          ![m.termShards, m.docShards].every((n) => Number.isSafeInteger(n) && n > 0)) {
+        throw new Error('Invalid manifest');
+      }
+      return m;
+    });
   }
   return manifestPromise;
 }
 
-const fileCache = new Map<string, Promise<any>>();
-function loadJson(path: string, hash: string): Promise<any> {
-  let p = fileCache.get(path);
-  if (!p) {
-    p = fetch(`${origin}/${path}${hash ? `?h=${hash}` : ''}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-    fileCache.set(path, p);
-  }
-  return p;
+// 結果が多いときにも同時に取得するファイル数を制限する。
+async function eachLimit<T>(items: T[], action: (item: T) => Promise<void>) {
+  let index = 0;
+  const current = generation;
+  await Promise.all(Array.from({ length: Math.min(6, items.length) }, async () => {
+    while (current === generation && index < items.length) await action(items[index++]);
+  }));
 }
 
-/**
- * 分割シャード（{"split": N}）を結合して読む。
- * t/ は同じ語が複数パートに分かれることがあるため、語ごとに投稿を結合する
- */
-async function loadShard(path: string, hash: string, mergeTerms: boolean): Promise<any> {
+async function loadShard(path: string, hash: string, mergeTerms: boolean): Promise<Dictionary> {
   const head = await loadJson(path, hash);
-  if (!head || typeof head.split !== 'number') return head;
+  if (typeof head.split !== 'number') return head;
+  if (!Number.isSafeInteger(head.split) || head.split < 1) throw new Error('Invalid split');
   const base = path.replace(/\.json$/, '');
-  const parts = await Promise.all(
-    Array.from({ length: head.split as number }, (_, i) => loadJson(`${base}.${i}.json`, hash)),
-  );
-  const merged: Record<string, unknown> = {};
-  for (const part of parts) {
-    if (!part) continue;
-    for (const [k, v] of Object.entries(part as Record<string, unknown>)) {
-      if (mergeTerms && merged[k] && v && typeof v === 'object' && !Array.isArray(v)) {
-        Object.assign(merged[k] as Record<string, unknown>, v);
+  const merged: Dictionary = Object.create(null);
+  await eachLimit(Array.from({ length: head.split }, (_, i) => i), async (i) => {
+    const part = await loadJson(`${base}.${i}.json`, hash);
+    for (const [key, value] of Object.entries(part)) {
+      if (mergeTerms) {
+        if (!isRecord(value)) throw new Error('Invalid postings');
+        Object.assign((merged[key] ??= Object.create(null)) as Dictionary, value);
       } else {
-        merged[k] = v;
+        merged[key] = value;
       }
     }
-  }
+  });
   return merged;
 }
 
-/** よく出る語の転置リストは語ごとの専用ファイル（x/）にある（M-3） */
-async function loadStopPostings(term: string, hash: string): Promise<Record<string, number>> {
-  const hex = fnv1a(term).toString(16);
-  const head = await loadJson(`x/${hex}.json`, hash);
-  if (!head) return {};
-  if (typeof head.split === 'number') {
-    const parts = await Promise.all(
-      Array.from({ length: head.split as number }, (_, i) => loadJson(`x/${hex}.${i}.json`, hash)),
-    );
-    const merged: Record<string, number> = {};
-    for (const part of parts) {
-      if (part?.[term]) Object.assign(merged, part[term] as Record<string, number>);
-    }
-    return merged;
+async function postingsFor(term: string, manifest: Manifest, common: boolean) {
+  const path = common ? `x/${fnv1a(term).toString(16)}.json`
+    : `t/${shardOf(term, manifest.termShards)}.json`;
+  const shard = await loadShard(path, manifest.hash, true);
+  if (!Object.hasOwn(shard, term) && !common) return { term, postings: Object.create(null) };
+  const map = shard[term];
+  if (!isRecord(map)) throw new Error('Missing postings');
+  return { term, postings: Object.assign(Object.create(null), map) as Record<string, number> };
+}
+
+// 通常語の AND 候補に対してのみ、頻出語のビットを検査する。x/ の上位 K 件
+// から漏れた文書も正しく判定でき、全件の本文や全頻出語の転置リストは不要。
+async function filterCommon(
+  ranked: { slug: string; score: number }[], terms: string[], m: Manifest,
+) {
+  if (!ranked.length || !terms.length) return ranked;
+  const count = m.membershipShards;
+  if (!count || !Number.isSafeInteger(count) || count < 1) {
+    // 古い索引との混在時は K 件だけで AND を推測しない。
+    throw new Error('Missing membership index');
   }
-  return (head[term] ?? {}) as Record<string, number>;
+  const indices = terms.map((term) => m.stopTerms!.indexOf(term));
+  const groups = new Map<number, string[]>();
+  for (const { slug } of ranked) {
+    const n = shardOf(slug, count);
+    if (!groups.has(n)) groups.set(n, []);
+    groups.get(n)!.push(slug);
+  }
+  const keep = new Set<string>();
+  await eachLimit([...groups], async ([n, slugs]) => {
+    const rows = await loadShard(`m/${n}.json`, m.hash, false);
+    for (const slug of slugs) {
+      const row = rows[slug];
+      if (typeof row !== 'string') throw new Error('Missing membership');
+      const bits = atob(row);
+      if (bits.length !== Math.ceil(m.stopTerms!.length / 8)) throw new Error('Invalid membership');
+      if (indices.every((i) => bits.charCodeAt(i >> 3) & (1 << (i & 7)))) keep.add(slug);
+    }
+  });
+  return ranked.filter(({ slug }) => keep.has(slug));
 }
 
 function excerptNodes(excerpt: string, tokens: string[]): Node[] {
@@ -235,7 +286,21 @@ function currentLimitOffset(): { limit: number; offset: number } {
   return { limit, offset };
 }
 
-async function runSearch(q: string) {
+function runSearch(q: string) {
+  const id = ++generation;
+  return renderSearch(q, id).catch(() => {
+    if (id !== generation || !status) return;
+    manifestPromise = null;
+    fileCache.clear();
+    results?.replaceChildren();
+    info?.replaceChildren();
+    pagerTop?.replaceChildren();
+    pagerBottom?.replaceChildren();
+    status.textContent = '索引を読み込めませんでした。もう一度検索するか、ページを再読み込みしてください。';
+  });
+}
+
+async function renderSearch(q: string, id: number) {
   if (!results || !status) return;
   results.replaceChildren();
   if (info) info.replaceChildren();
@@ -256,39 +321,19 @@ async function runSearch(q: string) {
   // 語数に上限を付け、シャードは並列に取る（N-16）
   const capped = capTerms(allTokens);
   const manifest = await loadManifest();
-  if (!manifest) {
-    status.textContent = '索引を読み込めませんでした。';
-    return;
-  }
-  // よく出る語（文書の5割超）は通常の転置リストから外し、組み合わせ検索では
-  // 問い合わせからも外す（計画 R-12）。その語だけで検索された場合は、
-  // 語ごとの専用ファイル（x/）から遅延取得して検索する（M-3）
+  if (id !== generation) return;
   const stop = new Set(manifest.stopTerms ?? []);
-  const tokens = capped.used.filter((t) => !stop.has(t));
-  const stopTokens = capped.used.filter((t) => stop.has(t));
-  const truncated = capped.truncated;
-  let postingsList: { term: string; postings: Record<string, number> }[];
-  let usedTokens: string[];
-  let stopOnly = false;
-  if (tokens.length) {
-    postingsList = await Promise.all(
-      tokens.map(async (term) => {
-        const shard = await loadShard(`t/${shardOf(term, manifest.termShards)}.json`, manifest.hash, true);
-        return { term, postings: (shard?.[term] ?? {}) as Record<string, number> };
-      }),
-    );
-    usedTokens = tokens;
-  } else if (stopTokens.length) {
-    postingsList = await Promise.all(
-      stopTokens.map(async (term) => ({ term, postings: await loadStopPostings(term, manifest.hash) })),
-    );
-    usedTokens = stopTokens;
-    stopOnly = true;
-  } else {
-    status.textContent = 'ありふれた語だけでは検索できません。別の語と組み合わせて検索してください。';
-    return;
-  }
+  const usedTokens = capped.used;
+  const tokens = usedTokens.filter((term) => !stop.has(term));
+  const stopTokens = usedTokens.filter((term) => stop.has(term));
+  const stopOnly = !tokens.length;
+  const postingsList = await Promise.all(
+    (stopOnly ? stopTokens : tokens).map((term) => postingsFor(term, manifest, stopOnly)),
+  );
+  if (id !== generation) return;
   let ranked = scoreResults(postingsList, manifest.docCount);
+  if (!stopOnly && stopTokens.length) ranked = await filterCommon(ranked, stopTokens, manifest);
+  if (id !== generation) return;
   // 除外語の転置リストは語ごとに tf 上位 K 件へ絞られており、tf 分布が
   // 語ごとに違うと AND が空になりうる（R-1）。除外語だけの問い合わせで
   // AND が空なら、合計スコア（OR）で代わりに表示する
@@ -313,11 +358,13 @@ async function runSearch(q: string) {
     }
     return;
   }
-  const note = truncated
-    ? '（検索語が多いため先頭の一部で検索しました）'
-    : orFallback
-      ? '（一部の語で一致したページを表示しています）'
-      : '';
+  const notes = [];
+  if (capped.truncated) notes.push('検索語が多いため先頭の一部で検索しました');
+  if (stopOnly && stopTokens.some((t) => manifest.clippedTerms?.includes(t))) {
+    notes.push(`頻出語は各語の上位${manifest.stopTopK}件を検索しました`);
+  }
+  if (orFallback) notes.push('一部の語で一致したページを表示しています');
+  const note = notes.length ? `（${notes.join('。')}）` : '';
   const { limit, offset: requestedOffset } = currentLimitOffset();
   let offset = requestedOffset;
   const total = ranked.length;
@@ -330,12 +377,17 @@ async function runSearch(q: string) {
     docShardsNeeded.get(n)!.push(h.slug);
   }
   const docs = new Map<string, DocEntry>();
-  await Promise.all(
-    [...docShardsNeeded.keys()].map(async (n) => {
-      const shard = await loadShard(`d/${n}.json`, manifest.hash, false);
-      if (shard) for (const [slug, v] of Object.entries(shard)) docs.set(slug, v as DocEntry);
-    }),
-  );
+  await eachLimit([...docShardsNeeded], async ([n, slugs]) => {
+    const shard = await loadShard(`d/${n}.json`, manifest.hash, false);
+    for (const slug of slugs) {
+      const doc = shard[slug];
+      if (!Array.isArray(doc) || typeof doc[0] !== 'string' || typeof doc[1] !== 'string') {
+        throw new Error('Missing document');
+      }
+      docs.set(slug, doc as DocEntry);
+    }
+  });
+  if (id !== generation) return;
   for (const h of batch) {
     const doc = docs.get(h.slug);
     const li = document.createElement('li');

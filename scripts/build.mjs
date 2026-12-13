@@ -134,9 +134,21 @@ function buildModel() {
   const ledger = loadLedger();
   const mediaResolution = (ref) => {
     const h = ref.slice(3, 67);
-    const url = resolveMediaUrl(h, { ledger, manifest: { byHash: mediaByHash }, r2Base: siteConfig.R2_PUBLIC_BASE });
+    const url = resolveMediaUrl(h, { ledger, manifest: { byHash: mediaByHash }, r2Base: siteConfig.R2_PUBLIC_BASE, ext: ref.slice(68) });
     return `${ref}=${url ?? 'missing'}`;
   };
+
+  if (process.env.WIKI_REQUIRE_MEDIA === '1' && !has('--check')) {
+    const missing = [];
+    for (const page of pages) {
+      for (const ref of new Set(page.body?.match(MEDIA_RE) ?? [])) {
+        if (mediaResolution(ref).endsWith('=missing')) missing.push(`${page.slug}: ${ref}`);
+      }
+    }
+    if (missing.length) {
+      throw new Error(`公開を止めました: 参照先を解決できないメディア ${missing.length} 件\n${missing.slice(0, 25).join('\n')}`);
+    }
+  }
 
   const outputs = new Map(); // key -> { file, fp }
   const allNamesHash = sha(pages.map((p) => `${p.slug}=${String(p.data.name ?? '')}`).sort().join('\n'));
@@ -375,17 +387,24 @@ function compareDirs(a, b) {
   return diffs;
 }
 
+function bundleMedia(dir) {
+  run(process.execPath, [path.join(ROOT, 'scripts/media-manifest.mjs'), '--bundle', dir]);
+}
+
 async function main() {
   const check = has('--check');
   const forceFull = has('--full');
   const verifyAgainst = argVal('--verify-against');
 
+  if (process.env.WIKI_REQUIRE_MEDIA === '1' && has('--skip-media') && !check) {
+    throw new Error('本番用のビルドはメディア台帳検査を省略できません');
+  }
   if (!has('--skip-media') && !check) {
     try {
       run(process.execPath, [path.join(ROOT, 'scripts/media-manifest.mjs')], {}, { quiet: true });
     } catch (e) {
       // CI では台帳の失敗を握りつぶさない（B-11）
-      if (process.env.CI) throw new Error('メディア台帳の生成に失敗しました');
+      if (process.env.CI || process.env.WIKI_REQUIRE_MEDIA === '1') throw new Error('メディア台帳の生成に失敗しました');
       console.warn('[build] メディア台帳の生成に失敗（既存の台帳かプレースホルダで続行）');
     }
   }
@@ -399,6 +418,7 @@ async function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
     astroBuild('.build/verify');
     writeSiteExtras(tmp, resolved);
+    if (process.env.WIKI_BUNDLE_MEDIA === '1') bundleMedia(tmp);
     prepareDeploy(tmp, siteConfig.DEPLOY_TARGET);
     const diffs = compareDirs(tmp, path.resolve(ROOT, verifyAgainst));
     // 検索の出力も照合する（N-5: 置き換え後に索引が古いまま残らないように）
@@ -496,6 +516,7 @@ async function main() {
   }
 
   writeSiteExtras(DIST, resolved);
+  if (process.env.WIKI_BUNDLE_MEDIA === '1') bundleMedia(DIST);
   prepareDeploy(DIST, siteConfig.DEPLOY_TARGET);
 
   if (!has('--skip-index')) {

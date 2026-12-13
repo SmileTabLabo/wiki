@@ -18,9 +18,8 @@
 
 - 共通の入口は `scripts/deploy/index.mjs`。`prepare(dir, target)` が
   ビルド成果物を配信先の形式に合わせ、`deploy` がアップロードする。
-- cloudflare-pages: 変換なし。`wrangler pages deploy` で本体（dist）と
-  検索（out/search）を別プロジェクトへ上げる。プロジェクト名は
-  `deploy.config.json`。
+- cloudflare-pages: 本体と公開検索を同じ成果物に入れて `wrangler pages deploy` で公開する。
+  `out/search` の別プロジェクトは編集用互換ミラー。プロジェクト名は `deploy.config.json`。
 - github-pages: 転送を meta refresh の HTML に変換し、`.nojekyll` を置き、
   `_headers` / `_redirects` を除く。CSP は BaseLayout が meta http-equiv で出す。
   アップロード自体はワークフロー側の actions が行う。
@@ -35,8 +34,9 @@
   ビルドジョブは秘密情報を持たず、配信ジョブ（environment: production）だけが
   `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を使う。
   成果物は artifact 経由で渡し、配信ジョブは成果物の中身を実行しない。
-- 夜間（03:00 JST）の schedule 実行では、差分ビルドの結果を全ビルドと
-  照合する。不一致なら全ビルドを配信し、ワークフローを失敗として知らせる。
+- 夜間（03:00 JSTを指定。実行時刻はGitHubのキューで遅れ得る）の照合では、差分ビルドと
+  全ビルドを比較する。不一致時は全ビルドをキャッシュへ保存し、ワークフローで通知する。
+  夜間照合自体は配信しない。
 - `ci.yml`: テストと `npm run build -- --check`（検証ビルド）。
 - `measure.yml`: 手動実行の規模計測。
 
@@ -51,3 +51,6 @@
 4. GitHub environment `production` に Pages 用 API トークンを登録する。
 5. 検証用に R2 バケットと GitHub Pages 検証用リポジトリを用意する。
 6. 20MB 超ファイル用の R2 バケットと公開 URL の方式を決める。
+
+公開前検査と無料枠での切替は [拡張設計](scalable-publication.md) を参照。
+GitHub Pagesの切替はリポジトリ変数による明示設定だけで行い、上限超過時に自動移行しない。

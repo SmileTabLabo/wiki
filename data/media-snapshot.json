@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "sha256": "540be65b964df37da36254c623867c434bb85029f38a252cde61a9baea644da1",
+      "ext": "svg",
+      "commit": "352633c58e6b52517620f887662b3e10b63ad593",
+      "size": 1386,
+      "delivery": "jsdelivr"
+    },
+    {
+      "sha256": "a36c11e0a57b8a2433dfb59b389de10ad5a4bc2cd9f0e0498113c49e31631088",
+      "ext": "webp",
+      "commit": "1654d4a3850374147ae4bc9fb16c436e8fdad512",
+      "size": 512688,
+      "delivery": "bundle"
+    }
+  ]
+}

@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { siteConfig } from '../../site.config.mjs';
 import { prepareGithubPages } from './github-pages.mjs';
-import { deployCloudflarePages } from './cloudflare-pages.mjs';
+import { deployCloudflarePages, checkStaticBudget } from './cloudflare-pages.mjs';
 import { deployR2 } from './r2.mjs';
+import { createReleaseManifest, assertAdmission, verifyRelease } from '../release-manifest.mjs';
 
 export function prepareDeploy(dir, target = siteConfig.DEPLOY_TARGET) {
   if (target === 'github-pages') {
@@ -26,14 +27,96 @@ function loadDeployConfig() {
   }
 }
 
-export async function deploySite({ dir, searchDir }) {
+export function bundleSearch(dir, searchDir, expectedCommit = '') {
+  if (expectedCommit && !/^[a-f0-9]{40}$/.test(expectedCommit)) throw new Error('公開版のGitコミットが不正です');
+  if (!searchDir || !fs.statSync(searchDir, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error('公開用の検索索引がありません');
+  }
+  const manifest = JSON.parse(fs.readFileSync(path.join(searchDir, 'manifest.json'), 'utf-8'));
+  if (!manifest.hash || (expectedCommit && manifest.sourceCommit !== expectedCommit)) {
+    throw new Error('検索索引の版が公開するコミットと一致しません');
+  }
+  const indexRoot = path.join(dir, '_wiki-index');
+  const out = expectedCommit ? path.join(indexRoot, expectedCommit) : indexRoot;
+  if (fs.existsSync(indexRoot)) throw new Error('公開用の検索索引パスが既存成果物と衝突しました');
+  if (expectedCommit) fs.mkdirSync(indexRoot);
+  fs.cpSync(searchDir, out, {
+    recursive: true,
+    filter: (source) => path.relative(searchDir, source) !== '_headers',
+  });
+}
+
+/** Stamp only final HTML, not Astro's fingerprints or cached output. */
+export function stampSearchOrigin(dir, origin, revision) {
+  if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('公開版のGitコミットが不正です');
+  const marker = `name="stl-search-origin" content="${origin}"`;
+  const replacement = `name="stl-search-origin" content="${origin}/${revision}"`;
+  let stamped = 0;
+  for (const rel of fs.readdirSync(dir, { recursive: true })) {
+    if (!rel.endsWith('.html')) continue;
+    const p = path.join(dir, rel);
+    if (!fs.lstatSync(p).isFile()) continue;
+    const html = fs.readFileSync(p, 'utf-8');
+    if (html.includes(marker)) {
+      fs.writeFileSync(p, html.replaceAll(marker, replacement));
+      stamped++;
+    }
+  }
+  if (!stamped) throw new Error('公開用HTMLに索引の接続先がありません');
+  return stamped;
+}
+
+export function prepareRelease({ dir, searchDir }) {
+  const target = siteConfig.DEPLOY_TARGET;
+  const sourceCommit = process.env.GITHUB_SHA || '';
+  if (!['cloudflare-pages', 'github-pages'].includes(target)) {
+    throw new Error('無料公開の成果物にはPagesの配信先を指定してください');
+  }
+  if (siteConfig.SEARCH_BUNDLED) {
+    bundleSearch(dir, searchDir, sourceCommit);
+    if (sourceCommit) stampSearchOrigin(dir, siteConfig.SEARCH_ORIGIN, sourceCommit);
+  }
+  prepareDeploy(dir, target);
+  const site = createReleaseManifest(dir, { sourceCommit, base: siteConfig.SITE_BASE, requireIndex: siteConfig.SEARCH_BUNDLED });
+  assertAdmission(site, target);
+  const canMirror = searchDir && fs.existsSync(searchDir);
+  const mirror = canMirror ? createReleaseManifest(searchDir, { sourceCommit }) : null;
+  if (mirror) {
+    assertAdmission(mirror, 'cloudflare-pages');
+    checkStaticBudget(searchDir);
+  }
+  return { version: 1, target, site, mirror };
+}
+
+export function verifyPreparedRelease({ dir, searchDir, release }) {
+  const sourceCommit = process.env.GITHUB_SHA || release?.site?.sourceCommit || '';
+  const target = siteConfig.DEPLOY_TARGET;
+  if (release?.version !== 1 || release.target !== target) throw new Error('公開設定と成果物の配信先が一致しません');
+  const site = verifyRelease(dir, release.site, { sourceCommit, base: siteConfig.SITE_BASE, requireIndex: siteConfig.SEARCH_BUNDLED });
+  assertAdmission(site, target);
+  if (release.mirror) {
+    const mirror = verifyRelease(searchDir, release.mirror, { sourceCommit });
+    assertAdmission(mirror, 'cloudflare-pages');
+  }
+  return release;
+}
+
+export async function deploySite({ dir, searchDir, release, mirrorOnly = false }) {
   const target = siteConfig.DEPLOY_TARGET;
   const cfg = loadDeployConfig();
-  prepareDeploy(dir, target);
+  if (release) verifyPreparedRelease({ dir, searchDir, release });
+  else if (target !== 'r2') release = prepareRelease({ dir, searchDir });
+  // The compatibility mirror is an editor read model. Public HTML only
+  // reads its own indexed generation, even when this mirror is ahead.
+  if (mirrorOnly) {
+    if (!release?.mirror) throw new Error('編集用の読みモデルがありません');
+    deployCloudflarePages({ dir: searchDir, searchDir: null, siteProject: cfg.cloudflare?.searchProject ?? 'stl-search' });
+    return;
+  }
   if (target === 'cloudflare-pages') {
     deployCloudflarePages({
       dir,
-      searchDir: searchDir && fs.existsSync(searchDir) ? searchDir : null,
+      searchDir: release?.mirror ? searchDir : null,
       siteProject: cfg.cloudflare?.siteProject ?? 'stl',
       searchProject: cfg.cloudflare?.searchProject ?? 'stl-search',
     });

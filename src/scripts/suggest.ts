@@ -4,6 +4,7 @@
 // DOM は createElement と textContent だけで組み立てる（innerHTML は使わない）。
 import { normalizeText, queryKeys } from '../lib/normalize.js';
 import { collectionLabel } from '../lib/collections.js';
+import { shardOf } from '../lib/search-core.js';
 import { iconSvg } from '../lib/icons';
 
 type Entry = [string, string, string, string[], string[], string[], string, string[]?];
@@ -16,7 +17,8 @@ const siteBase = document.querySelector('meta[name="stl-site-base"]')?.getAttrib
 
 if (input && list) {
   const shardCache = new Map<string, Promise<Entry[] | null>>();
-  let hashPromise: Promise<string | null> | null = null;
+  type Manifest = { hash: string; suggestKeyShards?: number };
+  let manifestPromise: Promise<Manifest | null> | null = null;
   let seq = 0;
   let timer: number | undefined;
   let activeIndex = -1;
@@ -28,40 +30,65 @@ if (input && list) {
   live.setAttribute('aria-live', 'polite');
   input.parentElement?.appendChild(live);
 
-  function manifestHash(): Promise<string | null> {
-    if (!hashPromise) {
-      hashPromise = fetch(`${origin}/manifest.json`)
+  function loadManifest(): Promise<Manifest | null> {
+    if (!manifestPromise) {
+      manifestPromise = fetch(`${origin}/manifest.json`, { cache: 'no-cache' })
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => (j && typeof j.hash === 'string' ? (j.hash as string) : null))
-        .catch(() => null);
+        .then((j) => (j && typeof j.hash === 'string' && j.hash ? j as Manifest : null))
+        .catch(() => null)
+        .then((manifest) => {
+          if (!manifest) manifestPromise = null;
+          return manifest;
+        });
     }
-    return hashPromise;
+    return manifestPromise;
   }
 
   function loadShard(shard: string): Promise<Entry[] | null> {
     let p = shardCache.get(shard);
     if (!p) {
-      p = manifestHash()
-        .then(async (h) => {
-          if (h === null) return null;
-          const q = h ? `?h=${h}` : '';
-          const getJson = (name: string) =>
-            fetch(`${origin}/s/${encodeURIComponent(name)}${q}`).then((r) => (r.ok ? r.json() : undefined));
-          const first = await getJson(`${shard}.json`);
-          if (first === undefined) return null;
-          if (Array.isArray(first)) return first as Entry[];
-          // 大きいシャードは {"split": N} + 分割ファイルの形（W-17）
-          if (first && typeof first === 'object' && typeof (first as { split?: unknown }).split === 'number') {
-            const parts = await Promise.all(
-              Array.from({ length: (first as { split: number }).split }, (_, i) => getJson(`${shard}.${i}.json`)),
-            );
-            if (parts.some((part) => part === undefined)) return null;
-            return parts.flatMap((part) => (Array.isArray(part) ? (part as Entry[]) : []));
+      p = loadManifest()
+        .then(async (manifest) => {
+          if (!manifest) return null;
+          const query = `?h=${encodeURIComponent(manifest.hash)}`;
+          const get = (base: string) => fetch(`${origin}/${base}.json${query}`, { cache: 'no-cache' });
+          const readArray = async (base: string, response: Response) => {
+            if (!response.ok) throw new Error('Missing search shard');
+            const head = await response.json();
+            if (Array.isArray(head)) return head;
+            if (!Number.isSafeInteger(head?.split) || head.split < 1) throw new Error('Invalid search shard');
+            const rows = [];
+            for (let start = 0; start < head.split; start += 6) {
+              const parts = await Promise.all(Array.from({ length: Math.min(6, head.split - start) },
+                async (_, i) => {
+                  const part = await get(`${base}.${start + i}`);
+                  if (!part.ok) throw new Error('Missing search part');
+                  const data = await part.json();
+                  if (!Array.isArray(data)) throw new Error('Invalid search part');
+                  return data;
+                }));
+              for (const part of parts) rows.push(part);
+            }
+            return rows.flat();
+          };
+          const base = `s/${encodeURIComponent(shard)}`;
+          const first = await get(base);
+          if (first.status === 404 && manifest.suggestKeyShards) {
+            const key = `k/${shardOf(shard, manifest.suggestKeyShards)}`;
+            const keys = await readArray(key, await get(key));
+            if (!keys.includes(shard)) return [];
           }
-          return [] as Entry[];
+          return await readArray(base, first) as Entry[];
         })
         .catch(() => null);
+      if (shardCache.size >= 64) shardCache.delete(shardCache.keys().next().value!);
       shardCache.set(shard, p);
+      void p.then((entries) => {
+        if (!entries && shardCache.get(shard) === p) {
+          manifestPromise = null;
+          shardCache.clear();
+        }
+      });
     }
     return p;
   }
@@ -82,6 +109,9 @@ if (input && list) {
   }
 
   function hide() {
+    ++seq;
+    window.clearTimeout(timer);
+    live.textContent = '';
     list!.classList.remove('open');
     list!.replaceChildren();
     input!.setAttribute('aria-expanded', 'false');
@@ -91,6 +121,7 @@ if (input && list) {
   }
 
   function statusRow(text: string) {
+    input!.removeAttribute('aria-activedescendant');
     list!.replaceChildren();
     const li = document.createElement('li');
     li.className = 'sug-status';
@@ -197,7 +228,7 @@ if (input && list) {
       for (const k of queryKeys(w)) keys.add(k);
     }
     const shards = await Promise.all([...keys].map((k) => loadShard(k)));
-    if (shards.some((s) => s === null)) return null;
+    if (shards.some((s) => s === null)) throw new Error('Incomplete suggestions');
     const merged = new Map<string, Entry>();
     for (const entries of shards) {
       for (const e of entries ?? []) merged.set(e[0], e);
@@ -212,13 +243,17 @@ if (input && list) {
 
   input.form?.addEventListener('submit', (e) => {
     e.preventDefault();
+    const mySeq = ++seq;
+    window.clearTimeout(timer);
     const q = input.value.trim();
     if (!q) {
       location.href = `${siteBase}search/?q=`;
       return;
     }
     void exactMatchUrl(q).then((url) => {
-      location.href = url ?? `${siteBase}search/?q=${encodeURIComponent(q)}`;
+      if (mySeq === seq) location.href = url ?? `${siteBase}search/?q=${encodeURIComponent(q)}`;
+    }).catch(() => {
+      if (mySeq === seq) statusRow('候補を取得できませんでした。もう一度検索するか、ページを再読み込みしてください。');
     });
   });
 
@@ -274,6 +309,7 @@ if (input && list) {
         const a = opt?.querySelector('a');
         if (a) {
           e.preventDefault();
+          ++seq;
           location.href = a.href;
         }
       } else {

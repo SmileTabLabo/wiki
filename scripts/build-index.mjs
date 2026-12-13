@@ -164,7 +164,7 @@ function main() {
       catNames,
     ];
     const keys = new Set();
-    for (const v of [entry[1], entry[2], ...entry[3], ...entry[4], ...catNames]) {
+    for (const v of [entry[0], entry[1], entry[2], ...entry[3], ...entry[4], ...catNames]) {
       for (const k of registrationKeys(v)) keys.add(k);
     }
     for (const k of keys) {
@@ -173,6 +173,14 @@ function main() {
     }
   }
   for (const [k, m] of sShards) put(`s/${k}.json`, [...m.values()]);
+
+  // s/ は空のシャードを作らない。404 のときだけ小さなキー一覧で
+  // 未登録の検索語か、配信側のファイル欠落かを区別する。
+  const keys = [...sShards.keys()].sort();
+  const suggestKeyShards = planShardCount(Buffer.byteLength(JSON.stringify(keys)), 8192, 1, 65536);
+  const directory = Array.from({ length: suggestKeyShards }, () => []);
+  for (const key of keys) directory[shardOf(key, suggestKeyShards)].push(key);
+  directory.forEach((rows, n) => put(`k/${n}.json`, rows));
 
   // ---- names/: 正規化した名称 → slug ----
   const nameShards = new Map();
@@ -319,17 +327,41 @@ function main() {
   // 要らない。全件を保持すると、その語を含む全ページぶんの転送量が
   // 1回の検索で発生してしまう（実測で gzip 後 1.2MB 級）。
   const STOP_TOP_K = Number(process.env.STL_STOP_TOP_K ?? 1000);
+  if (!Number.isSafeInteger(STOP_TOP_K) || STOP_TOP_K < 1) throw new Error('STL_STOP_TOP_K must be positive');
+  const SPLIT_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024);
   const stopTerms = new Set();
-  const STOP_FILE_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024) - 1024;
+  const STOP_FILE_LIMIT = Math.max(1, SPLIT_LIMIT - 1024);
+  let membershipShards = 0;
+  const clippedTerms = [];
   if (docs.length >= 50) {
     for (const [term, postings] of inverted) {
       if (postings.size > docs.length * 0.5) stopTerms.add(term);
     }
-    for (const term of stopTerms) {
+    // x/ は順位用の上位 K 件。混合 AND の絞り込みには K 圏外の有無も必要。
+    // 1 文書につき頻出語数ぶんのビットを保持し、候補のある区画だけを引けるようにする。
+    const ordered = [...stopTerms].sort();
+    if (ordered.length) {
+      const encodedSize = 4 * Math.ceil(ordered.length / 24);
+      const bytes = docs.reduce((n, doc) => n + Buffer.byteLength(doc.slug) + encodedSize + 6, 0);
+      membershipShards = planShardCount(bytes, Math.min(8192, SPLIT_LIMIT), 1, 65536);
+      const buckets = new Map();
+      for (const { slug } of docs) {
+        const n = shardOf(slug, membershipShards);
+        if (!buckets.has(n)) buckets.set(n, Object.create(null));
+        const bits = Buffer.alloc(Math.ceil(ordered.length / 8));
+        ordered.forEach((term, i) => {
+          if (inverted.get(term).has(slug)) bits[i >> 3] |= 1 << (i & 7);
+        });
+        buckets.get(n)[slug] = bits.toString('base64');
+      }
+      for (const [n, rows] of buckets) put(`m/${n}.json`, rows);
+    }
+    for (const term of ordered) {
       const all = inverted.get(term);
       inverted.delete(term);
       let entries = [...all.entries()];
       if (entries.length > STOP_TOP_K) {
+        clippedTerms.push(term);
         // tf 降順、同点は slug 順（バイト一致のため決定的に並べる）
         entries.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
         entries = entries.slice(0, STOP_TOP_K);
@@ -375,17 +407,18 @@ function main() {
   const tShards = new Map();
   for (const [term, postings] of inverted) {
     const n = shardOf(term, termShards);
-    if (!tShards.has(n)) tShards.set(n, {});
+    if (!tShards.has(n)) tShards.set(n, Object.create(null));
     tShards.get(n)[term] = Object.fromEntries(postings);
   }
-  for (const [n, obj] of tShards) put(`t/${n}.json`, obj);
+  // 空き番号も {} として発行する。HTTP エラーと正常な 0 件を区別する。
+  for (let n = 0; n < termShards; n++) put(`t/${n}.json`, tShards.get(n) ?? {});
 
   const docBytes = docs.reduce((a, d) => a + d.slug.length + d.title.length + 300, 0);
   const docShards = planShardCount(docBytes);
   const dShards = new Map();
   for (const doc of docs) {
     const n = shardOf(doc.slug, docShards);
-    if (!dShards.has(n)) dShards.set(n, {});
+    if (!dShards.has(n)) dShards.set(n, Object.create(null));
     dShards.get(n)[doc.slug] = [doc.title, doc.text.slice(0, 300), doc.collection, doc.bytes, doc.updated];
   }
   for (const [n, obj] of dShards) put(`d/${n}.json`, obj);
@@ -394,13 +427,12 @@ function main() {
   // s/ names/ idx/ backlinks/ redirects/ catmembers/ t/ d/ のうち
   // 上限を超えるものは、本体を {"split": N} にし、中身を
   // <名前>.<番号>.json へ分ける。
-  const SPLIT_LIMIT = Number(process.env.STL_SPLIT_LIMIT ?? 180 * 1024);
   // x/ は生成時に投稿リスト自体を分割済みのため、ここでは対象にしない。
   // t/ は1語ぶんの転置リストだけで上限を超えることがある（中頻度の語が
   // 同じシャードに集まるとシャード数だけでは抑えられない）。その場合は
   // 値（投稿リスト）自体を割り、複数のパートに同じキーを出す。
   // 読み側はキーごとに値を結合する
-  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers|t|d)\//.test(rel));
+  const splitTargets = [...files.keys()].filter((rel) => /^(s|names|idx|backlinks|redirects|catmembers|t|d|m|k)\//.test(rel));
   for (const rel of splitTargets) {
     const content = files.get(rel);
     if (Buffer.byteLength(content) <= SPLIT_LIMIT) continue;
@@ -475,6 +507,9 @@ function main() {
     docShards,
     stopTerms: [...stopTerms].sort(),
     stopTopK: STOP_TOP_K,
+    membershipShards,
+    suggestKeyShards,
+    clippedTerms,
   };
   files.set('manifest.json', JSON.stringify(manifest));
   // キー順を固定し、生成順に依らずバイト一致させる（差分ビルドとの照合のため）

@@ -46,11 +46,12 @@ export function validateLedgerEntry(e, org) {
  * 論理パス /m/<sha256>.<ext> を配信 URL へ解決する。解決できなければ null。
  * 順序: 台帳 r2 → 台帳 raw → メディアリポジトリ台帳（jsDelivr、20MB 以下）。
  * @param {string} sha
- * @param {{ ledger?: Map<string, object>, manifest?: { byHash?: Record<string, {repo: string, path: string, commit: string, size: number}> } | null, r2Base?: string }} ctx
+ * @param {{ ext?: string, ledger?: Map<string, object>, manifest?: { byHash?: Record<string, {repo: string, path: string, commit: string, size: number, bundledUrl?: string}> } | null, r2Base?: string }} ctx
  */
-export function resolveMediaUrl(sha, { ledger, manifest, r2Base } = {}) {
+export function resolveMediaUrl(sha, { ext, ledger, manifest, r2Base } = {}) {
   const entry = ledger?.get(sha);
   if (entry) {
+    if (ext && entry.ext !== ext) return null;
     if (entry.location === 'r2') {
       if (!r2Base || !entry.key) return null;
       return `${r2Base.replace(/\/$/, '')}/${entry.key}`;
@@ -61,6 +62,8 @@ export function resolveMediaUrl(sha, { ledger, manifest, r2Base } = {}) {
   }
   const m = manifest?.byHash?.[sha];
   if (m && typeof m.size === 'number' && m.size <= JSDELIVR_MAX && COMMIT_RE.test(String(m.commit ?? ''))) {
+    if (ext && !m.path.endsWith('.' + ext)) return null;
+    if (m.bundledUrl) return m.bundledUrl;
     return `https://cdn.jsdelivr.net/gh/${m.repo}@${m.commit}/${m.path}`;
   }
   return null;

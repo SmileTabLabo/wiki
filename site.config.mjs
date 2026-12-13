@@ -19,13 +19,18 @@ function origin(v) {
   return String(v ?? '').replace(/\/+$/, '');
 }
 
+const bundledSearch = process.env.WIKI_SEARCH_BUNDLED === '1';
+
 export const siteConfig = {
   /** 公開サイトのオリジン */
   SITE_ORIGIN: origin(str('SITE_ORIGIN', 'https://smiletablabo.pages.dev')),
   /** 基準パス（GitHub Pages のプロジェクトサイト等で接頭辞が付く場合） */
   SITE_BASE: basePath(str('SITE_BASE', '/')),
-  /** 検索索引を置く別プロジェクトのオリジン */
-  SEARCH_ORIGIN: origin(str('SEARCH_ORIGIN', 'https://stl-search.pages.dev')),
+  /** 公開記事と索引を同じデプロイに含める。編集用の旧索引とは別の入口。 */
+  SEARCH_BUNDLED: bundledSearch,
+  SEARCH_ORIGIN: bundledSearch
+    ? origin(str('SITE_ORIGIN', 'https://smiletablabo.pages.dev')) + basePath(str('SITE_BASE', '/')) + '_wiki-index'
+    : origin(str('SEARCH_ORIGIN', 'https://stl-search.pages.dev')),
   /** 編集システムのオリジン。空なら公開サイトと同じオリジン */
   EDITOR_ORIGIN: origin(str('EDITOR_ORIGIN', 'https://stl-editor.smiletablabo.workers.dev')),
   /** コンテンツのリポジトリ */

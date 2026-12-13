@@ -19,6 +19,7 @@ export interface MediaEntry {
   /** 初出コミット（jsDelivr の @commit に使う） */
   commit: string;
   size: number;
+  bundledUrl?: string;
 }
 
 interface Manifest {
@@ -30,7 +31,7 @@ export const mediaWarnings: string[] = [];
 
 export function loadMediaManifest(): Manifest | null {
   if (manifestCache !== undefined) return manifestCache;
-  const file = process.env.STL_MEDIA_MANIFEST ?? path.join(process.cwd(), '.cache/media.json');
+  const file = process.env.STL_MEDIA_MANIFEST ?? path.resolve(process.env.STL_CACHE_DIR ?? '.cache', 'media.json');
   try {
     manifestCache = JSON.parse(fs.readFileSync(file, 'utf-8')) as Manifest;
   } catch {
@@ -62,7 +63,7 @@ export function loadFilesLedger(): Map<string, LedgerEntry> {
   if (ledgerCache) return ledgerCache;
   ledgerCache = new Map();
   const org = String(siteConfig.GITHUB_REPO).split('/')[0];
-  const file = process.env.STL_FILES_LEDGER ?? path.join(process.cwd(), 'data/files.yaml');
+  const file = process.env.STL_FILES_LEDGER ?? path.resolve(process.env.DATA_DIR ?? 'data', 'files.yaml');
   try {
     const doc = parseDocument(fs.readFileSync(file, 'utf-8'), {
       schema: 'core',
@@ -95,6 +96,7 @@ export function resolveMedia(logicalPath: string): string | null {
   const m = LOGICAL_RE.exec(logicalPath);
   if (!m) return null;
   return resolveMediaUrl(m[1], {
+    ext: m[2],
     ledger: loadFilesLedger(),
     manifest: loadMediaManifest(),
     r2Base: siteConfig.R2_PUBLIC_BASE,
